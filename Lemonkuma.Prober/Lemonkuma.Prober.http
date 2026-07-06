@@ -1,0 +1,6 @@
+@Lemonkuma.Prober_HostAddress = http://localhost:5015
+
+GET {{Lemonkuma.Prober_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

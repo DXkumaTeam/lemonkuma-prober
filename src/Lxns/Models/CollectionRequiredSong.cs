@@ -1,0 +1,22 @@
+using Limekuma.Prober.Lxns.Enums;
+using System.Text.Json.Serialization;
+
+namespace Limekuma.Prober.Lxns.Models;
+
+public record CollectionRequiredSong
+{
+    [JsonPropertyName("id")]
+    public required int Id { get; init; }
+
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+
+    [JsonPropertyName("type")]
+    public required ChartType Type { get; init; }
+
+    [JsonPropertyName("completed")]
+    public bool? Completed { get; init; }
+
+    [JsonPropertyName("completed_difficulties")]
+    public List<Difficulty>? CompletedDifficulties { get; init; }
+}

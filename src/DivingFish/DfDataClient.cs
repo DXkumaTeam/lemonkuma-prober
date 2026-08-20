@@ -8,7 +8,7 @@ public abstract class DfDataClient : DfClient
     protected async Task<HttpResponseMessage> DeleteAsync(string path, CancellationToken cancellationToken = default)
     {
         HttpResponseMessage response = await _httpClient.DeleteAsync(path, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, cancellationToken);
         return response;
     }
 }

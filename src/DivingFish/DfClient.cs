@@ -35,46 +35,72 @@ public abstract class DfClient
 
     protected async Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default)
     {
-        Union<T, StatusResponse> response =
-            await _httpClient.GetFromJsonAsync<Union<T, StatusResponse>>(path, _jsonOptions, cancellationToken) ??
-            throw new InvalidOperationException("Failed to deserialize response");
-        if (response is StatusResponse status)
-        {
-            throw new InvalidOperationException(status.Message);
-        }
-
-        return (T?)response ?? throw new InvalidOperationException("Failed to deserialize response");
+        using HttpResponseMessage response = await _httpClient.GetAsync(path, cancellationToken);
+        return await ReadResultAsync<T>(response, cancellationToken);
     }
 
     protected async Task<HttpResponseMessage> PostAsync<TValue>(string path, TValue value,
         CancellationToken cancellationToken = default)
     {
         HttpResponseMessage response = await _httpClient.PostAsJsonAsync(path, value, _jsonOptions, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, cancellationToken);
         return response;
     }
 
     protected async Task<TResult> PostAsync<TValue, TResult>(string path, TValue value,
         CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage responseMessage = await PostAsync(path, value, cancellationToken);
-        Union<TResult, StatusResponse> response =
-            await responseMessage.Content.ReadFromJsonAsync<Union<TResult, StatusResponse>>(_jsonOptions,
-                cancellationToken) ?? throw new InvalidOperationException("Failed to deserialize response");
-        if (response is StatusResponse status)
-        {
-            throw new InvalidOperationException(status.Message);
-        }
-
-        return (TResult?)response ?? throw new InvalidOperationException("Failed to deserialize response");
+        using HttpResponseMessage response =
+            await _httpClient.PostAsJsonAsync(path, value, _jsonOptions, cancellationToken);
+        return await ReadResultAsync<TResult>(response, cancellationToken);
     }
 
-    protected record StatusResponse
+    private async Task<T> ReadResultAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        await EnsureSuccessAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<T>(_jsonOptions, cancellationToken) ??
+               throw new InvalidOperationException("Failed to deserialize response");
+    }
+
+    // The backend always pairs an error body with a non-2xx status (never a 200 wrapping a
+    // status:"error" payload), so branching on the status code is enough — no need to guess at
+    // the body shape the way Union<T, StatusResponse> did.
+    protected async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        string? message = null;
+        try
+        {
+            StatusResponse? status =
+                await response.Content.ReadFromJsonAsync<StatusResponse>(_jsonOptions, cancellationToken);
+            message = status?.ErrorMessage;
+        }
+        catch (JsonException)
+        {
+        }
+
+        throw new HttpRequestException(
+            message ?? $"Request failed with status code {(int)response.StatusCode}.", null, response.StatusCode);
+    }
+
+    private record StatusResponse
     {
         [JsonPropertyName("status")]
         public ResponseStatus? Status { get; set; }
 
+        // Most auth failures use "message"; the Developer-Token path's is_developer() check
+        // uses "msg" instead. Accept both rather than silently losing the message on one path.
         [JsonPropertyName("message")]
-        public required string Message { get; set; }
+        public string? Message { get; set; }
+
+        [JsonPropertyName("msg")]
+        public string? Msg { get; set; }
+
+        [JsonIgnore]
+        public string? ErrorMessage => Message ?? Msg;
     }
 }

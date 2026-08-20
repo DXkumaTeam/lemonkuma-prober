@@ -1,6 +1,5 @@
 using Fractions;
 using Lemonkuma.Prober.DivingFish.Models;
-using System.Text.Json.Serialization;
 
 namespace Lemonkuma.Prober.DivingFish;
 
@@ -25,22 +24,6 @@ public class DfResourceClient : DfClient
         await PostAsync<object, Player>("/api/maimaidxprober/query/player", new { username = name, b50 = best50 },
             cancellationToken);
 
-    public async Task<List<SimpleRecord>> GetRecordsInVersionAsync(uint qq, IEnumerable<string> versions,
-        CancellationToken cancellationToken = default)
-    {
-        RecordsInVersionResponse response = await PostAsync<object, RecordsInVersionResponse>(
-            "/api/maimaidxprober/query/plate", new { qq = qq.ToString(), version = versions }, cancellationToken);
-        return response.VerList;
-    }
-
-    public async Task<List<SimpleRecord>> GetRecordsInVersionAsync(string name, IEnumerable<string> versions,
-        CancellationToken cancellationToken = default)
-    {
-        RecordsInVersionResponse response = await PostAsync<object, RecordsInVersionResponse>(
-            "/api/maimaidxprober/query/plate", new { username = name, version = versions }, cancellationToken);
-        return response.VerList;
-    }
-
     public async Task<Dictionary<int, Fraction>> GetHotSongsAsync(CancellationToken cancellationToken = default) =>
         await GetAsync<Dictionary<int, Fraction>>("/api/maimaidxprober/hot_music", cancellationToken);
 
@@ -52,10 +35,4 @@ public class DfResourceClient : DfClient
 
     public async Task<Status> GetChartStstusAsync(CancellationToken cancellationToken = default) =>
         await GetAsync<Status>("/api/maimaidxprober/chart_stats", cancellationToken);
-
-    private record RecordsInVersionResponse
-    {
-        [JsonPropertyName("verlist")]
-        public required List<SimpleRecord> VerList { get; set; }
-    }
 }

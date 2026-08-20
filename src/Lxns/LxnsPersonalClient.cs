@@ -15,5 +15,5 @@ public class LxnsPersonalClient(string userToken) : LxnsDataClient("X-User-Token
         await GetAsync<List<Record>>("/api/v0/user/maimai/player/scores", cancellationToken);
 
     public async Task UploadRecordsAsync(IEnumerable<Record> records, CancellationToken cancellationToken = default) =>
-        await PostAsync("/api/v0/user/maimai/player/scores", records, cancellationToken);
+        await PostAsync("/api/v0/user/maimai/player/scores", new { scores = records }, cancellationToken);
 }

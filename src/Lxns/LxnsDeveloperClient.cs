@@ -50,7 +50,7 @@ public class LxnsDeveloperClient(string token) : LxnsDataClient("Authorization",
 
     public async Task UploadRecordsAsync(long friendCode, IEnumerable<Record> records,
         CancellationToken cancellationToken = default) => await PostAsync($"/api/v0/maimai/player/{friendCode}/scores",
-        new { records }, cancellationToken);
+        new { scores = records }, cancellationToken);
 
     public async Task<List<Record>> GetRecentsAsync(long friendCode, CancellationToken cancellationToken = default) =>
         await GetAsync<List<Record>>($"/api/v0/maimai/player/{friendCode}/recents", cancellationToken);

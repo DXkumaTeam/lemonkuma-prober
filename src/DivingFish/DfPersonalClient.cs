@@ -1,6 +1,6 @@
-using Limekuma.Prober.DivingFish.Models;
+using Lemonkuma.Prober.DivingFish.Models;
 
-namespace Limekuma.Prober.DivingFish;
+namespace Lemonkuma.Prober.DivingFish;
 
 public class DfPersonalClient(string personalToken) : DfDataClient("Import-Token", personalToken)
 {

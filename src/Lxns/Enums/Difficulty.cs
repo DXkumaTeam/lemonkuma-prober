@@ -1,6 +1,6 @@
 using System.ComponentModel;
 
-namespace Limekuma.Prober.Lxns.Enums;
+namespace Lemonkuma.Prober.Lxns.Enums;
 
 public enum Difficulty
 {

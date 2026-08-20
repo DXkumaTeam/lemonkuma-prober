@@ -1,12 +1,12 @@
-using Limekuma.Prober.Lxns.Enums;
+using Lemonkuma.Prober.Lxns.Enums;
 using System.Text.Json.Serialization;
-using CommonClassRankEnum = Limekuma.Prober.Common.ClassRank;
-using CommonGradeRankEnum = Limekuma.Prober.Common.GradeRank;
-using CommonPlayer = Limekuma.Prober.Common.User;
-using CommonProberTypeEnum = Limekuma.Prober.Common.ProberType;
-using CommonTitleColorEnum = Limekuma.Prober.Common.TitleColor;
+using CommonClassRankEnum = Lemonkuma.Prober.Common.ClassRank;
+using CommonGradeRankEnum = Lemonkuma.Prober.Common.GradeRank;
+using CommonPlayer = Lemonkuma.Prober.Common.User;
+using CommonProberTypeEnum = Lemonkuma.Prober.Common.ProberType;
+using CommonTitleColorEnum = Lemonkuma.Prober.Common.TitleColor;
 
-namespace Limekuma.Prober.Lxns.Models;
+namespace Lemonkuma.Prober.Lxns.Models;
 
 public record Player
 {

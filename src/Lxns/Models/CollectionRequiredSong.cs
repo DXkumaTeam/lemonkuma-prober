@@ -1,7 +1,7 @@
-using Limekuma.Prober.Lxns.Enums;
+using Lemonkuma.Prober.Lxns.Enums;
 using System.Text.Json.Serialization;
 
-namespace Limekuma.Prober.Lxns.Models;
+namespace Lemonkuma.Prober.Lxns.Models;
 
 public record CollectionRequiredSong
 {

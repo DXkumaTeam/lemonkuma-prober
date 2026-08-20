@@ -1,8 +1,8 @@
 using Fractions;
-using Limekuma.Prober.DivingFish.Models;
+using Lemonkuma.Prober.DivingFish.Models;
 using System.Text.Json.Serialization;
 
-namespace Limekuma.Prober.DivingFish;
+namespace Lemonkuma.Prober.DivingFish;
 
 public class DfResourceClient : DfClient
 {

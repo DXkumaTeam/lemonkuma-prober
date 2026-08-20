@@ -1,7 +1,7 @@
-using Limekuma.Prober.Lxns.Models;
+using Lemonkuma.Prober.Lxns.Models;
 using System.Text.Json.Serialization;
 
-namespace Limekuma.Prober.Lxns;
+namespace Lemonkuma.Prober.Lxns;
 
 public class LxnsResourceClient : LxnsClient
 {

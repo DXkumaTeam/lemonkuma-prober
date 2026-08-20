@@ -1,6 +1,6 @@
-using Limekuma.Prober.Lxns.Models;
+using Lemonkuma.Prober.Lxns.Models;
 
-namespace Limekuma.Prober.Lxns;
+namespace Lemonkuma.Prober.Lxns;
 
 public class LxnsPersonalClient(string userToken) : LxnsDataClient("X-User-Token", userToken)
 {

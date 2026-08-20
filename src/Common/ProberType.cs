@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Limekuma.Prober.Common;
+namespace Lemonkuma.Prober.Common;
 
 [JsonConverter(typeof(JsonStringEnumConverter<ProberType>))]
 public enum ProberType

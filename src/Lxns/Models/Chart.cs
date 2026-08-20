@@ -1,9 +1,9 @@
 using Fractions;
-using Limekuma.Prober.Lxns.Enums;
+using Lemonkuma.Prober.Lxns.Enums;
 using System.Text.Json.Serialization;
-using CommonNotes = Limekuma.Prober.Common.Notes;
+using CommonNotes = Lemonkuma.Prober.Common.Notes;
 
-namespace Limekuma.Prober.Lxns.Models;
+namespace Lemonkuma.Prober.Lxns.Models;
 
 public record Chart
 {

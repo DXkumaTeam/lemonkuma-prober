@@ -1,7 +1,7 @@
-using Limekuma.Utils;
+using Lemonkuma.Utils;
 using System.Text.Json;
 
-namespace Limekuma.Prober.Lxns;
+namespace Lemonkuma.Prober.Lxns;
 
 public abstract class LxnsClient
 {
@@ -24,7 +24,7 @@ public abstract class LxnsClient
         {
             BaseAddress = new("https://maimai.lxns.net/")
         };
-        _httpClient.DefaultRequestHeaders.UserAgent.Add(new("limekuma", UserAgentVersion));
+        _httpClient.DefaultRequestHeaders.UserAgent.Add(new("pjkuma-lemonkuma", UserAgentVersion));
         _jsonOptions = SharedJsonOptions;
     }
 

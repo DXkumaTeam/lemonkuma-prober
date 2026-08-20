@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Limekuma.Prober.Lxns.Enums;
+namespace Lemonkuma.Prober.Lxns.Enums;
 
 [JsonConverter(typeof(JsonStringEnumConverter<ChartType>))]
 public enum ChartType

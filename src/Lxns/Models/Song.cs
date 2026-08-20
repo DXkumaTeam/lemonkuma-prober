@@ -1,12 +1,12 @@
-using Limekuma.Prober.Lxns.Enums;
+using Lemonkuma.Prober.Lxns.Enums;
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
-using CommonChart = Limekuma.Prober.Common.Chart;
-using CommonChartTypeEnum = Limekuma.Prober.Common.ChartType;
-using CommonDifficultyEnum = Limekuma.Prober.Common.Difficulty;
-using CommonNotes = Limekuma.Prober.Common.Notes;
+using CommonChart = Lemonkuma.Prober.Common.Chart;
+using CommonChartTypeEnum = Lemonkuma.Prober.Common.ChartType;
+using CommonDifficultyEnum = Lemonkuma.Prober.Common.Difficulty;
+using CommonNotes = Lemonkuma.Prober.Common.Notes;
 
-namespace Limekuma.Prober.Lxns.Models;
+namespace Lemonkuma.Prober.Lxns.Models;
 
 public record Song
 {

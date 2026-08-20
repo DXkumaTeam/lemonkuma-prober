@@ -1,9 +1,9 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
-using CommonChart = Limekuma.Prober.Common.Chart;
+using CommonChart = Lemonkuma.Prober.Common.Chart;
 
-namespace Limekuma.Prober.Lxns.Models;
+namespace Lemonkuma.Prober.Lxns.Models;
 
 public record SongData
 {

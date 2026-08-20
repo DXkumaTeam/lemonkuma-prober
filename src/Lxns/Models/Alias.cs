@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Limekuma.Prober.Lxns.Models;
+namespace Lemonkuma.Prober.Lxns.Models;
 
 public record Alias
 {

@@ -1,13 +1,13 @@
 using Fractions;
-using Limekuma.Prober.DivingFish.Enums;
-using Limekuma.Utils;
+using Lemonkuma.Prober.DivingFish.Enums;
+using Lemonkuma.Utils;
 using System.Text.Json.Serialization;
-using CommonAchievementsRankEnum = Limekuma.Prober.Common.AchievementsRank;
-using CommonComboFlagEnum = Limekuma.Prober.Common.ComboFlag;
-using CommonRecord = Limekuma.Prober.Common.Record;
-using CommonSyncFlagEnum = Limekuma.Prober.Common.SyncFlag;
+using CommonAchievementsRankEnum = Lemonkuma.Prober.Common.AchievementsRank;
+using CommonComboFlagEnum = Lemonkuma.Prober.Common.ComboFlag;
+using CommonRecord = Lemonkuma.Prober.Common.Record;
+using CommonSyncFlagEnum = Lemonkuma.Prober.Common.SyncFlag;
 
-namespace Limekuma.Prober.DivingFish.Models;
+namespace Lemonkuma.Prober.DivingFish.Models;
 
 public class Record
 {

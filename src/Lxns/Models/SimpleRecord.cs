@@ -1,10 +1,10 @@
-using Limekuma.Prober.Lxns.Enums;
+using Lemonkuma.Prober.Lxns.Enums;
 using System.Text.Json.Serialization;
-using CommonAchievementsRankEnum = Limekuma.Prober.Common.AchievementsRank;
-using CommonComboFlagEnum = Limekuma.Prober.Common.ComboFlag;
-using CommonSyncFlagEnum = Limekuma.Prober.Common.SyncFlag;
+using CommonAchievementsRankEnum = Lemonkuma.Prober.Common.AchievementsRank;
+using CommonComboFlagEnum = Lemonkuma.Prober.Common.ComboFlag;
+using CommonSyncFlagEnum = Lemonkuma.Prober.Common.SyncFlag;
 
-namespace Limekuma.Prober.Lxns.Models;
+namespace Lemonkuma.Prober.Lxns.Models;
 
 public record SimpleRecord
 {

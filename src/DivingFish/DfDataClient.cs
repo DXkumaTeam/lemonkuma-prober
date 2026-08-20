@@ -1,4 +1,4 @@
-namespace Limekuma.Prober.DivingFish;
+namespace Lemonkuma.Prober.DivingFish;
 
 public abstract class DfDataClient : DfClient
 {

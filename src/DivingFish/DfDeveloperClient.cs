@@ -1,6 +1,6 @@
-using Limekuma.Prober.DivingFish.Models;
+using Lemonkuma.Prober.DivingFish.Models;
 
-namespace Limekuma.Prober.DivingFish;
+namespace Lemonkuma.Prober.DivingFish;
 
 public class DfDeveloperClient(string token) : DfDataClient("Developer-Token", token)
 {

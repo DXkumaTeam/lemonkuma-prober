@@ -1,7 +1,7 @@
 using System.Text.Json.Serialization;
-using CommonTitleColorEnum = Limekuma.Prober.Common.TitleColor;
+using CommonTitleColorEnum = Lemonkuma.Prober.Common.TitleColor;
 
-namespace Limekuma.Prober.Lxns.Models;
+namespace Lemonkuma.Prober.Lxns.Models;
 
 public record Collection
 {

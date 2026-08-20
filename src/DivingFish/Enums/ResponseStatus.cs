@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Limekuma.Prober.DivingFish.Enums;
+namespace Lemonkuma.Prober.DivingFish.Enums;
 
 [JsonConverter(typeof(JsonStringEnumConverter<ResponseStatus>))]
 public enum ResponseStatus

@@ -1,15 +1,15 @@
 using Fractions;
-using Limekuma.Prober.Lxns.Enums;
-using Limekuma.Utils;
+using Lemonkuma.Prober.Lxns.Enums;
+using Lemonkuma.Utils;
 using System.Text.Json.Serialization;
-using CommonAchievementsRankEnum = Limekuma.Prober.Common.AchievementsRank;
-using CommonChartTypeEnum = Limekuma.Prober.Common.ChartType;
-using CommonComboFlagEnum = Limekuma.Prober.Common.ComboFlag;
-using CommonDifficultyEnum = Limekuma.Prober.Common.Difficulty;
-using CommonRecord = Limekuma.Prober.Common.Record;
-using CommonSyncFlagEnum = Limekuma.Prober.Common.SyncFlag;
+using CommonAchievementsRankEnum = Lemonkuma.Prober.Common.AchievementsRank;
+using CommonChartTypeEnum = Lemonkuma.Prober.Common.ChartType;
+using CommonComboFlagEnum = Lemonkuma.Prober.Common.ComboFlag;
+using CommonDifficultyEnum = Lemonkuma.Prober.Common.Difficulty;
+using CommonRecord = Lemonkuma.Prober.Common.Record;
+using CommonSyncFlagEnum = Lemonkuma.Prober.Common.SyncFlag;
 
-namespace Limekuma.Prober.Lxns.Models;
+namespace Lemonkuma.Prober.Lxns.Models;
 
 public record Record : SimpleRecord
 {

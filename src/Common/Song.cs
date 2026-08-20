@@ -1,4 +1,4 @@
-namespace Limekuma.Prober.Common;
+namespace Lemonkuma.Prober.Common;
 
 public class Song
 {

@@ -1,7 +1,7 @@
 using System.Text.Json.Serialization;
-using CommonNotes = Limekuma.Prober.Common.Notes;
+using CommonNotes = Lemonkuma.Prober.Common.Notes;
 
-namespace Limekuma.Prober.DivingFish.Models;
+namespace Lemonkuma.Prober.DivingFish.Models;
 
 public record Chart
 {

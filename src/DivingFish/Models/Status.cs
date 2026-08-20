@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 
-namespace Limekuma.Prober.DivingFish.Models;
+namespace Lemonkuma.Prober.DivingFish.Models;
 
 public record Status
 {

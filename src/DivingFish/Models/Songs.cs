@@ -1,8 +1,8 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
-using CommonChart = Limekuma.Prober.Common.Chart;
+using CommonChart = Lemonkuma.Prober.Common.Chart;
 
-namespace Limekuma.Prober.DivingFish.Models;
+namespace Lemonkuma.Prober.DivingFish.Models;
 
 internal class Songs(IEnumerable<Song> songs)
 {

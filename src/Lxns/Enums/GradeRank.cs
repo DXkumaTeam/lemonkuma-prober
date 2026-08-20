@@ -1,4 +1,4 @@
-namespace Limekuma.Prober.Lxns.Enums;
+namespace Lemonkuma.Prober.Lxns.Enums;
 
 public enum GradeRank
 {

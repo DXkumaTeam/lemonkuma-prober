@@ -1,7 +1,7 @@
-using Limekuma.Prober.Lxns.Enums;
-using Limekuma.Prober.Lxns.Models;
+using Lemonkuma.Prober.Lxns.Enums;
+using Lemonkuma.Prober.Lxns.Models;
 
-namespace Limekuma.Prober.Lxns;
+namespace Lemonkuma.Prober.Lxns;
 
 public class LxnsDeveloperClient(string token) : LxnsDataClient("Authorization", token)
 {

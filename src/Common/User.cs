@@ -1,6 +1,6 @@
 using Fractions;
 
-namespace Limekuma.Prober.Common;
+namespace Lemonkuma.Prober.Common;
 
 public record User
 {

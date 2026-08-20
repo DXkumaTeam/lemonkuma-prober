@@ -1,13 +1,13 @@
 using Fractions;
-using Limekuma.Prober.DivingFish.Enums;
+using Lemonkuma.Prober.DivingFish.Enums;
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
-using CommonChart = Limekuma.Prober.Common.Chart;
-using CommonChartTypeEnum = Limekuma.Prober.Common.ChartType;
-using CommonDifficultyEnum = Limekuma.Prober.Common.Difficulty;
-using CommonSong = Limekuma.Prober.Common.Song;
+using CommonChart = Lemonkuma.Prober.Common.Chart;
+using CommonChartTypeEnum = Lemonkuma.Prober.Common.ChartType;
+using CommonDifficultyEnum = Lemonkuma.Prober.Common.Difficulty;
+using CommonSong = Lemonkuma.Prober.Common.Song;
 
-namespace Limekuma.Prober.DivingFish.Models;
+namespace Lemonkuma.Prober.DivingFish.Models;
 
 public record Song
 {

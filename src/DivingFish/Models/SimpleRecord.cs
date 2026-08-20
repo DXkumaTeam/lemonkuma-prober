@@ -1,11 +1,11 @@
 using Fractions;
-using Limekuma.Prober.DivingFish.Enums;
-using Limekuma.Utils;
+using Lemonkuma.Prober.DivingFish.Enums;
+using Lemonkuma.Utils;
 using System.Text.Json.Serialization;
-using CommonComboFlagEnum = Limekuma.Prober.Common.ComboFlag;
-using CommonSyncFlagEnum = Limekuma.Prober.Common.SyncFlag;
+using CommonComboFlagEnum = Lemonkuma.Prober.Common.ComboFlag;
+using CommonSyncFlagEnum = Lemonkuma.Prober.Common.SyncFlag;
 
-namespace Limekuma.Prober.DivingFish.Models;
+namespace Lemonkuma.Prober.DivingFish.Models;
 
 public class SimpleRecord
 {

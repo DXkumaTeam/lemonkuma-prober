@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Limekuma.Prober.Lxns;
+namespace Lemonkuma.Prober.Lxns;
 
 public abstract class LxnsDataClient : LxnsClient
 {

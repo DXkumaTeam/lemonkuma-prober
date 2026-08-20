@@ -1,9 +1,9 @@
-using Limekuma.Prober.DivingFish.Enums;
-using Limekuma.Utils;
+using Lemonkuma.Prober.DivingFish.Enums;
+using Lemonkuma.Utils;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Limekuma.Prober.DivingFish;
+namespace Lemonkuma.Prober.DivingFish;
 
 public abstract class DfClient
 {
@@ -29,7 +29,7 @@ public abstract class DfClient
         {
             BaseAddress = new("https://www.diving-fish.com/")
         };
-        _httpClient.DefaultRequestHeaders.UserAgent.Add(new("limekuma", UserAgentVersion));
+        _httpClient.DefaultRequestHeaders.UserAgent.Add(new("pjkuma-lemonkuma", UserAgentVersion));
         _jsonOptions = SharedJsonOptions;
     }
 

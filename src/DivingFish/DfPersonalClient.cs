@@ -13,6 +13,6 @@ public class DfPersonalClient(string personalToken) : DfDataClient("Import-Token
     public async Task UploadRecordAsync(Record record, CancellationToken cancellationToken = default) =>
         await PostAsync("/api/maimaidxprober/player/update_record", record, cancellationToken);
 
-    public async Task DeleteAllRecordsAsync(CancellationToken cancellationToken = default) =>
+    public async Task<int> DeleteAllRecordsAsync(CancellationToken cancellationToken = default) =>
         await DeleteAsync("/api/maimaidxprober/player/delete_records", cancellationToken);
 }

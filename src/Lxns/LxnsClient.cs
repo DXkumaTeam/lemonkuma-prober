@@ -1,4 +1,5 @@
 using Lemonkuma.Utils;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -41,6 +42,18 @@ public abstract class LxnsClient
         CancellationToken cancellationToken = default)
     {
         HttpResponseMessage response = await _httpClient.PostAsJsonAsync(path, value, _jsonOptions, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        return response;
+    }
+
+    // Distinct from PostAsync<T>: some endpoints (e.g. the HTML upload) document a raw text
+    // body, not a JSON-encoded string — PostAsJsonAsync would quote/escape it and send
+    // application/json, which the backend won't parse as HTML.
+    protected async Task<HttpResponseMessage> PostAsync(string path, string content, string mediaType,
+        CancellationToken cancellationToken = default)
+    {
+        using StringContent requestContent = new(content, Encoding.UTF8, mediaType);
+        HttpResponseMessage response = await _httpClient.PostAsync(path, requestContent, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
         return response;
     }

@@ -86,5 +86,5 @@ public class LxnsDeveloperClient(string token) : LxnsDataClient("Authorization",
 
     public async Task
         UploadFromHtmlAsync(long friendCode, string html, CancellationToken cancellationToken = default) =>
-        await PostAsync($"/api/v0/maimai/player/{friendCode}/html", html, cancellationToken);
+        await PostAsync($"/api/v0/maimai/player/{friendCode}/html", html, "text/html", cancellationToken);
 }

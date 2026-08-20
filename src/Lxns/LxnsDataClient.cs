@@ -21,6 +21,19 @@ public abstract class LxnsDataClient : LxnsClient
     protected new async Task PostAsync<T>(string path, T value, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage responseMessage = await base.PostAsync(path, value, cancellationToken);
+        await EnsureEnvelopeSuccessAsync(responseMessage, cancellationToken);
+    }
+
+    protected new async Task PostAsync(string path, string content, string mediaType,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage responseMessage = await base.PostAsync(path, content, mediaType, cancellationToken);
+        await EnsureEnvelopeSuccessAsync(responseMessage, cancellationToken);
+    }
+
+    private async Task EnsureEnvelopeSuccessAsync(HttpResponseMessage responseMessage,
+        CancellationToken cancellationToken)
+    {
         Response response =
             await responseMessage.Content.ReadFromJsonAsync<Response>(_jsonOptions, cancellationToken) ??
             throw new InvalidOperationException("Failed to deserialize response");

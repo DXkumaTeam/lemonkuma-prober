@@ -1,5 +1,6 @@
 using Lemonkuma.Utils;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Lemonkuma.Prober.Lxns;
 
@@ -28,15 +29,50 @@ public abstract class LxnsClient
         _jsonOptions = SharedJsonOptions;
     }
 
-    protected async Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default) =>
-        await _httpClient.GetFromJsonAsync<T>(path, _jsonOptions, cancellationToken) ??
-        throw new InvalidOperationException("Failed to deserialize response");
+    protected async Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await _httpClient.GetAsync(path, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<T>(_jsonOptions, cancellationToken) ??
+               throw new InvalidOperationException("Failed to deserialize response");
+    }
 
     protected async Task<HttpResponseMessage> PostAsync<T>(string path, T value,
         CancellationToken cancellationToken = default)
     {
         HttpResponseMessage response = await _httpClient.PostAsJsonAsync(path, value, _jsonOptions, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, cancellationToken);
         return response;
+    }
+
+    // Public (unauthenticated) endpoints return the raw resource shape on success and only wrap
+    // errors as {success,code,message}; the developer/personal API wraps both — either way, a
+    // failure always carries a "message" we can pull out without knowing the success shape.
+    protected async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        string? message = null;
+        try
+        {
+            ErrorResponse? error =
+                await response.Content.ReadFromJsonAsync<ErrorResponse>(_jsonOptions, cancellationToken);
+            message = error?.Message;
+        }
+        catch (JsonException)
+        {
+        }
+
+        throw new HttpRequestException(
+            message ?? $"Request failed with status code {(int)response.StatusCode}.", null, response.StatusCode);
+    }
+
+    private record ErrorResponse
+    {
+        [JsonPropertyName("message")]
+        public string? Message { get; set; }
     }
 }

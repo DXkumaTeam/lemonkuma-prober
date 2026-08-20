@@ -44,8 +44,8 @@ public class DfResourceClient : DfClient
     public async Task<Dictionary<int, Fraction>> GetHotSongsAsync(CancellationToken cancellationToken = default) =>
         await GetAsync<Dictionary<int, Fraction>>("/api/maimaidxprober/hot_music", cancellationToken);
 
-    public async Task<Dictionary<int, VoteResult>> GetVoteResultAsync(CancellationToken cancellationToken = default) =>
-        await GetAsync<Dictionary<int, VoteResult>>("/api/maimaidxprober/vote_result", cancellationToken);
+    public async Task<List<VoteResult>> GetVoteResultAsync(CancellationToken cancellationToken = default) =>
+        await GetAsync<List<VoteResult>>("/api/maimaidxprober/vote_result", cancellationToken);
 
     public async Task<List<SimplePlayer>> GetRatingRankingAsync(CancellationToken cancellationToken = default) =>
         await GetAsync<List<SimplePlayer>>("/api/maimaidxprober/rating_ranking", cancellationToken);

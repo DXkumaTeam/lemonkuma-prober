@@ -144,6 +144,37 @@ public sealed class ProviderBindingController(
         }
     }
 
+    [HttpDelete("/oauth/bind/{provider}")]
+    public async Task<IActionResult> Unbind(string provider, CancellationToken cancellationToken)
+    {
+        if (ProviderIntegrationExtensions.ParseProvider(provider) is not ProberType kind)
+        {
+            return NotFound();
+        }
+
+        UserAccess access = await ResolveUserAsync(cancellationToken);
+        if (access.Response is not null)
+        {
+            return access.Response;
+        }
+
+        ProviderLink? link = await store.GetActiveAsync(access.UserId, kind, cancellationToken);
+        if (link is not null)
+        {
+            try
+            {
+                await authorizers.Get(kind).RevokeAsync(link, cancellationToken);
+            }
+            catch (ProviderDisabledException)
+            {
+                // The row still gets marked revoked below.
+            }
+        }
+
+        bool changed = await store.RevokeAsync(access.UserId, kind, cancellationToken);
+        return changed ? NoContent() : NotFound();
+    }
+
     private async Task<UserAccess> ResolveUserAsync(CancellationToken cancellationToken)
     {
         PersistenceUser? user = await currentUser.GetAsync(Request, cancellationToken);

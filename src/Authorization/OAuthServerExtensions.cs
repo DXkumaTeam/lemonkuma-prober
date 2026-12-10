@@ -25,6 +25,8 @@ public static class OAuthServerExtensions
         services.AddScoped<DeviceCodeService>();
         services.AddScoped<TokenGrantService>();
         services.AddScoped<AuthorizeService>();
+        services.AddScoped<QuotaService>();
+        services.AddScoped<BearerAuthService>();
 
         return services;
     }

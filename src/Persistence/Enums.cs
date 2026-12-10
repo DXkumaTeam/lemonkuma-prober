@@ -37,3 +37,18 @@ public enum DeviceCodeState
     Denied,
     Consumed,
 }
+
+public enum QuotaKind
+{
+    /// <summary>One data call against the per-user daily allowance.</summary>
+    DataUser,
+
+    /// <summary>One data call against the app-wide daily allowance.</summary>
+    DataApp,
+
+    /// <summary>One token exchange against the per-user hourly allowance.</summary>
+    ExchangeUser,
+
+    /// <summary>One token exchange against the app-wide hourly allowance.</summary>
+    ExchangeApp,
+}

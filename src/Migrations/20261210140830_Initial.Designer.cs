@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Lemonkuma.Prober.Migrations
 {
     [DbContext(typeof(ProberDbContext))]
-    [Migration("20261210131351_Initial")]
+    [Migration("20261210140830_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
@@ -414,15 +414,23 @@ namespace Lemonkuma.Prober.Migrations
                     b.Property<int>("Count")
                         .HasColumnType("integer");
 
-                    b.Property<DateOnly>("Day")
-                        .HasColumnType("date");
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("LastMinute")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("UserId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset>("WindowStart")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("AppId", "UserId", "Day")
+                    b.HasIndex("AppId", "UserId", "Kind", "WindowStart")
                         .IsUnique();
 
                     b.ToTable("QuotaCounters");

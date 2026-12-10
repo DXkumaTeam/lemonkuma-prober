@@ -59,6 +59,23 @@ public sealed class ProviderLinkStore(ProberDbContext context, SecretProtector p
         }
     }
 
+    public async Task<bool> RevokeAsync(Guid userId, ProberType provider,
+        CancellationToken cancellationToken = default)
+    {
+        ELink? link = await context.ProviderLinks
+            .SingleOrDefaultAsync(x => x.UserId == userId && x.Provider == provider, cancellationToken);
+        if (link is null)
+        {
+            return false;
+        }
+
+        link.State = Persistence.ProviderLinkState.Revoked;
+        link.ProtectedRefreshToken = null;
+        link.RefreshExpiresAt = null;
+        await context.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     /// <summary>The interface uses different state names than the row; map them one way here.</summary>
     public static Persistence.ProviderLinkState Map(ProviderLinkState state) => state switch
     {

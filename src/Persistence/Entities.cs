@@ -111,15 +111,22 @@ public class PersonalToken
     public DateTimeOffset? RevokedAt { get; set; }
 }
 
+/// <summary>Wrapped counter; the window start is the UTC day or hour, and a minute is counted once.</summary>
 public class QuotaCounter
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid AppId { get; set; }
     public App? App { get; set; }
 
-    /// <summary>Per-user counter; app-wide rows leave this null. Nulls don't collide in the unique index, so app-wide writes must upsert.</summary>
+    /// <summary>Per-user counter; app-wide rows leave this null. Nulls don't collide in the unique index, so app-wide writes upsert.</summary>
     public Guid? UserId { get; set; }
-    public DateOnly Day { get; set; }
+
+    public QuotaKind Kind { get; set; }
+    public DateTimeOffset WindowStart { get; set; }
+
+    /// <summary>Start of the last minute that incremented this counter; repeats inside it don't count.</summary>
+    public DateTimeOffset LastMinute { get; set; }
+
     public int Count { get; set; }
 }
 

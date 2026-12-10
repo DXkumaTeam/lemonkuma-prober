@@ -105,7 +105,9 @@ namespace Lemonkuma.Prober.Migrations
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     AppId = table.Column<Guid>(type: "uuid", nullable: false),
                     UserId = table.Column<Guid>(type: "uuid", nullable: true),
-                    Day = table.Column<DateOnly>(type: "date", nullable: false),
+                    Kind = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                    WindowStart = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    LastMinute = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     Count = table.Column<int>(type: "integer", nullable: false)
                 },
                 constraints: table =>
@@ -430,9 +432,9 @@ namespace Lemonkuma.Prober.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_QuotaCounters_AppId_UserId_Day",
+                name: "IX_QuotaCounters_AppId_UserId_Kind_WindowStart",
                 table: "QuotaCounters",
-                columns: new[] { "AppId", "UserId", "Day" },
+                columns: new[] { "AppId", "UserId", "Kind", "WindowStart" },
                 unique: true);
 
             migrationBuilder.CreateIndex(

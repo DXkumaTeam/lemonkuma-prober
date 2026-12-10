@@ -567,9 +567,9 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         });
         Assert.Equal("invalid_grant", refreshAttempt["error"].GetString());
 
-        // ADR-0006 lets an already-issued access token live at most 15 more minutes.
+        // Revoking the refresh also bumps the authorization version, so the access token dies now.
         client.DefaultRequestHeaders.Authorization = new("Bearer", token["access_token"].GetString());
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/oauth/userinfo")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/oauth/userinfo")).StatusCode);
     }
 
     [Fact]

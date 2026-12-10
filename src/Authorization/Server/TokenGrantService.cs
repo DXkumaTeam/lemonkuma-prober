@@ -15,6 +15,7 @@ public sealed class TokenGrantService(
     AccessTokenService tokens,
     AuthorizationCodeService codes,
     UserDirectory users,
+    QuotaService quotas,
     TimeProvider time,
     IOptions<OAuthOptions> options)
 {
@@ -57,6 +58,7 @@ public sealed class TokenGrantService(
         PersistenceAuthorization authorization = row.Authorization!;
         IReadOnlyList<Scope> granted = ScopeWire.ParseCanonical(row.Scope);
         IReadOnlyList<Scope> scopes = Narrow(granted, form["scope"]);
+        await quotas.ConsumeExchangeAsync(app, row.UserId, cancellationToken);
 
         (string access, string refresh, Guid refreshId) = await IssueAsync(app, authorization, scopes, row.User!,
             options.Value.AccessTokenLifetime, issuer, row.Nonce, cancellationToken);
@@ -91,6 +93,7 @@ public sealed class TokenGrantService(
 
         IReadOnlyList<Scope> granted = row.Authorization.Scopes.Select(x => x.Scope).OrderBy(x => x).ToList();
         IReadOnlyList<Scope> scopes = Narrow(granted, form["scope"]);
+        await quotas.ConsumeExchangeAsync(app, row.Authorization.UserId, cancellationToken);
 
         (string access, string refresh, _) = await IssueAsync(app, row.Authorization, scopes, row.Authorization.User,
             options.Value.AccessTokenLifetime, issuer, null, cancellationToken);
@@ -145,6 +148,7 @@ public sealed class TokenGrantService(
 
         PersistenceAuthorization authorization = row.Authorization!;
         IReadOnlyList<Scope> scopes = ScopeWire.ParseCanonical(row.Scope);
+        await quotas.ConsumeExchangeAsync(app, authorization.UserId, cancellationToken);
         (string access, string refresh, _) = await IssueAsync(app, authorization, scopes, authorization.User!,
             options.Value.AccessTokenLifetime, issuer, null, cancellationToken);
 
@@ -185,6 +189,7 @@ public sealed class TokenGrantService(
 
         IReadOnlyList<Scope> granted = loaded.Scopes.Select(x => x.Scope).OrderBy(x => x).ToList();
         IReadOnlyList<Scope> scopes = Narrow(granted, form["scope"]);
+        await quotas.ConsumeExchangeAsync(app, loaded.UserId, cancellationToken);
         string access = await tokens.IssueAsync(loaded.User!, app, loaded, scopes,
             options.Value.OnBehalfOfLifetime, issuer, null, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);

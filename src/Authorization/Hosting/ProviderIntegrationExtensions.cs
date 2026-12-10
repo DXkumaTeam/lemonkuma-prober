@@ -26,10 +26,10 @@ public static class ProviderIntegrationExtensions
         services.AddHostedService<ProviderStartupValidator>();
         services.TryAddSingleton(TimeProvider.System);
 
-        services.AddSingleton(sp => BuildDfClient(sp));
-        services.AddSingleton(sp => BuildDfAuthorizer(sp));
-        services.AddSingleton(sp => BuildLxnsClient(sp));
-        services.AddSingleton(sp => BuildLxnsAuthorizer(sp));
+        services.AddSingleton<DfOAuthClient>(sp => BuildDfClient(sp)!);
+        services.AddSingleton<DivingFishAuthorizer>(sp => BuildDfAuthorizer(sp)!);
+        services.AddSingleton<LxnsOAuthClient>(sp => BuildLxnsClient(sp)!);
+        services.AddSingleton<LxnsAuthorizer>(sp => BuildLxnsAuthorizer(sp)!);
 
         return services;
     }

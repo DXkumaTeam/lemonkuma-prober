@@ -1,0 +1,95 @@
+using Lemonkuma.Prober.Persistence;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Lemonkuma.Prober.Authorization.Server;
+
+public static class AccessItems
+{
+    public const string Key = "lemonkuma.access";
+}
+
+/// <summary>Validates the Bearer token, checks the scope and bills the quotas.</summary>
+public sealed class BearerAuthService(AccessTokenService tokens, QuotaService quotas, IIssuerProvider issuer)
+{
+    public async Task<AccessTokenInfo?> AuthenticateAsync(HttpContext context, Scope? required,
+        CancellationToken cancellationToken = default)
+    {
+        string header = context.Request.Headers.Authorization.ToString();
+        string? bearer = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            ? header["Bearer ".Length..].Trim()
+            : null;
+
+        AccessTokenInfo? info = bearer is null
+            ? null
+            : await tokens.ValidateAsync(bearer, issuer.Get(context.Request), cancellationToken);
+
+        if (info is null)
+        {
+            Fail(context, 401, OAuthError.InvalidToken, "The access token is missing or invalid.");
+            return null;
+        }
+
+        if (required is Scope scope && !info.Scopes.Contains(scope))
+        {
+            context.Response.Headers.WWWAuthenticate =
+                $"Bearer error=\"insufficient_scope\" scope=\"{ScopeWire.ToWire(scope)}\"";
+            Fail(context, 403, "insufficient_scope", $"The {ScopeWire.ToWire(scope)} scope is required.");
+            return null;
+        }
+
+        try
+        {
+            await quotas.ConsumeDataAsync(info.App, info.User.Id, cancellationToken);
+        }
+        catch (OAuthException exception)
+        {
+            context.Response.Headers.RetryAfter = "60";
+            Fail(context, (int)exception.StatusCode, exception.Error, exception.Message);
+            return null;
+        }
+
+        context.Items[AccessItems.Key] = info;
+        return info;
+    }
+
+    private static void Fail(HttpContext context, int status, string error, string description)
+    {
+        if (status == 401)
+        {
+            context.Response.Headers.WWWAuthenticate = $"Bearer error=\"{error}\"";
+        }
+
+        context.Response.StatusCode = status;
+        context.Response.WriteAsJsonAsync(new { error, error_description = description })
+            .GetAwaiter().GetResult();
+    }
+
+    public static AccessTokenInfo Require(HttpContext context) =>
+        context.Items[AccessItems.Key] as AccessTokenInfo
+        ?? throw new InvalidOperationException("BearerAuthService did not run for this endpoint.");
+}
+
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
+public sealed class RequireScopeAttribute(Scope scope) : Attribute, IFilterFactory
+{
+    public bool IsReusable => true;
+
+    public IFilterMetadata CreateInstance(IServiceProvider serviceProvider) =>
+        new RequireScopeFilter(scope);
+
+    private sealed class RequireScopeFilter(Scope scope) : IAsyncAuthorizationFilter
+    {
+        public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
+        {
+            BearerAuthService auth = context.HttpContext.RequestServices.GetRequiredService<BearerAuthService>();
+            AccessTokenInfo? info = await auth.AuthenticateAsync(context.HttpContext, scope,
+                context.HttpContext.RequestAborted);
+            if (info is null)
+            {
+                context.Result = new EmptyResult();
+            }
+        }
+    }
+}

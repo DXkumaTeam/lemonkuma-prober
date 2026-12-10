@@ -182,10 +182,11 @@ public class PersistenceTests : IDisposable
     {
         using ProberDbContext context = CreateContext();
         (PersistenceUser user, App app) = SeedActors(context);
-        DateOnly day = new(2026, 12, 10);
-        context.Add(new QuotaCounter { App = app, UserId = user.Id, Day = day, Count = 1 });
-        context.Add(new QuotaCounter { App = app, UserId = null, Day = day, Count = 1 });
-        context.Add(new QuotaCounter { App = app, UserId = null, Day = day, Count = 1 });
+        DateTimeOffset day = new(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffset minute = day.AddMinutes(1);
+        context.Add(new QuotaCounter { App = app, UserId = user.Id, Kind = QuotaKind.DataUser, WindowStart = day, LastMinute = minute, Count = 1 });
+        context.Add(new QuotaCounter { App = app, UserId = null, Kind = QuotaKind.DataApp, WindowStart = day, LastMinute = minute, Count = 1 });
+        context.Add(new QuotaCounter { App = app, UserId = null, Kind = QuotaKind.DataApp, WindowStart = day, LastMinute = minute, Count = 1 });
         context.SaveChanges();
         Assert.Equal(3, context.QuotaCounters.Count());
     }
@@ -271,9 +272,10 @@ public class PersistenceTests : IDisposable
     {
         using ProberDbContext context = CreateContext();
         (PersistenceUser user, App app) = SeedActors(context);
-        DateOnly day = new(2026, 12, 10);
-        context.Add(new QuotaCounter { App = app, UserId = user.Id, Day = day, Count = 1 });
-        context.Add(new QuotaCounter { App = app, UserId = user.Id, Day = day, Count = 2 });
+        DateTimeOffset day = new(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffset minute = day.AddMinutes(1);
+        context.Add(new QuotaCounter { App = app, UserId = user.Id, Kind = QuotaKind.DataUser, WindowStart = day, LastMinute = minute, Count = 1 });
+        context.Add(new QuotaCounter { App = app, UserId = user.Id, Kind = QuotaKind.DataUser, WindowStart = day, LastMinute = minute, Count = 2 });
 
         Assert.Throws<DbUpdateException>(() => context.SaveChanges());
     }

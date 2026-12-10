@@ -15,4 +15,10 @@ public sealed class OAuthOptions
     public TimeSpan KeyRotationAge { get; set; } = TimeSpan.FromDays(7);
     public TimeSpan KeyRetention { get; set; } = TimeSpan.FromDays(1);
     public int DeviceIntervalSeconds { get; set; } = 5;
+
+    public int DataCallsPerUserPerDay { get; set; } = 200;
+    public int DataCallsPerAppPerDayBase { get; set; } = 1000;
+    public int DataCallsPerAppPerDayPerUser { get; set; } = 20;
+    public int ExchangesPerUserPerHour { get; set; } = 60;
+    public int ExchangesPerAppPerHour { get; set; } = 3000;
 }

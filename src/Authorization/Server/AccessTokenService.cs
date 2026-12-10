@@ -72,6 +72,13 @@ public sealed class AccessTokenService(
             IssuerSigningKeys = jwks.GetSigningKeys(),
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromSeconds(30),
+            // Validate against the injected clock, not the process clock.
+            LifetimeValidator = (notBefore, expires, _, parameters) =>
+            {
+                DateTimeOffset now = time.GetUtcNow();
+                return (notBefore is null || notBefore <= now.UtcDateTime + parameters.ClockSkew) &&
+                    (expires is null || expires >= now.UtcDateTime - parameters.ClockSkew);
+            },
         });
 
         if (!result.IsValid || result.SecurityToken is not JsonWebToken jwt)

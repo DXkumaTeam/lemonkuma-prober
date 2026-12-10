@@ -108,7 +108,8 @@ public class ProberDbContext(DbContextOptions<ProberDbContext> options, SecretPr
 
         modelBuilder.Entity<QuotaCounter>(quota =>
         {
-            quota.HasIndex(x => new { x.AppId, x.UserId, x.Day }).IsUnique();
+            quota.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16);
+            quota.HasIndex(x => new { x.AppId, x.UserId, x.Kind, x.WindowStart }).IsUnique();
         });
 
         modelBuilder.Entity<SigningKey>(key =>

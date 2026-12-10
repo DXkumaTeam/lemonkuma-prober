@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using System.Net;
+using PersistenceAuthorization = Lemonkuma.Prober.Persistence.Authorization;
+using PersistenceUser = Lemonkuma.Prober.Persistence.User;
 
 namespace Lemonkuma.Prober.Controllers;
 
@@ -17,6 +19,7 @@ public sealed class OAuthTokenController(
     AccessTokenService tokens,
     GrantStore grantStore,
     IIssuerProvider issuer,
+    ICurrentUser currentUser,
     TimeProvider time,
     IOptions<OAuthOptions> options) : ControllerBase
 {
@@ -114,8 +117,15 @@ public sealed class OAuthTokenController(
             string presented = form["token"].ToString();
             string hint = form["token_type_hint"].ToString();
 
-            await RevokeRefreshAsync(presented, app, hint, cancellationToken);
-            await RevokeAccessAsync(presented, app, hint, cancellationToken);
+            // Hint orders the attempt; RFC 7009 asks for a fallback when the guess is wrong.
+            bool changed = hint is "access_token"
+                ? await RevokeAccessAsync(presented, app, cancellationToken)
+                : await RevokeRefreshAsync(presented, app, cancellationToken);
+            changed |= hint is "access_token"
+                ? await RevokeRefreshAsync(presented, app, cancellationToken)
+                : await RevokeAccessAsync(presented, app, cancellationToken);
+
+            _ = changed;
             return Ok();
         }
         catch (OAuthException exception)
@@ -143,7 +153,8 @@ public sealed class OAuthTokenController(
             return Unauthorized(new { error = OAuthError.InvalidToken, error_description = "Invalid access token." });
         }
 
-        return new JsonResult(new        {
+        return new JsonResult(new
+        {
             sub = info.User.Id,
             username = info.User.DisplayName,
             client_id = info.App.ClientId,
@@ -151,45 +162,62 @@ public sealed class OAuthTokenController(
         });
     }
 
-    private async Task RevokeRefreshAsync(string presented, App app, string hint,
+    private async Task<bool> RevokeRefreshAsync(string presented, App app,
         CancellationToken cancellationToken)
     {
-        if (hint is "access_token")
-        {
-            return;
-        }
-
         RefreshToken? refresh = await context.RefreshTokens
             .Include(x => x.Authorization)
             .SingleOrDefaultAsync(x => x.TokenHash == TokenHasher.Hash(presented), cancellationToken);
 
         if (refresh?.Authorization is null || refresh.Authorization.AppId != app.Id)
         {
-            return;
+            return false;
         }
 
         if (refresh.RevokedAt is null)
         {
             refresh.RevokedAt = time.GetUtcNow();
+            refresh.Authorization.Version++;
             await context.SaveChangesAsync(cancellationToken);
         }
+
+        return true;
     }
 
-    private async Task RevokeAccessAsync(string presented, App app, string hint,
+    private async Task<bool> RevokeAccessAsync(string presented, App app,
         CancellationToken cancellationToken)
     {
-        if (hint is "refresh_token")
-        {
-            return;
-        }
-
         AccessTokenInfo? info = await tokens.ValidateAsync(presented, issuer.Get(Request), cancellationToken);
         if (info is null || info.App.Id != app.Id)
         {
-            return;
+            return false;
         }
 
         await grantStore.RevokeAsync(info.Authorization, cancellationToken);
+        return true;
+    }
+
+    /// <summary>The settings page revokes a whole app authorization and its tokens.</summary>
+    [HttpPost("/oauth/authorizations/revoke")]
+    public async Task<IActionResult> RevokeAuthorization(CancellationToken cancellationToken)
+    {
+        IFormCollection form = await Request.ReadFormAsync(cancellationToken);
+        PersistenceUser? user = await currentUser.GetAsync(Request, cancellationToken);
+        if (user is null)
+        {
+            return Unauthorized(new { error = OAuthError.InvalidToken, error_description = "Sign in first." });
+        }
+
+        PersistenceAuthorization? authorization = await context.Authorizations
+            .SingleOrDefaultAsync(x => x.UserId == user.Id && x.App!.ClientId == form["client_id"].ToString(),
+                cancellationToken);
+
+        if (authorization is not null)
+        {
+            await grantStore.RevokeAsync(authorization, cancellationToken);
+        }
+
+        return Ok();
     }
 
     private IActionResult Error(OAuthException exception)

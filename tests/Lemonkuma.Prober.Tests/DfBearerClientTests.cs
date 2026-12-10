@@ -1,7 +1,6 @@
 using Lemonkuma.Prober.DivingFish;
 using Lemonkuma.Prober.DivingFish.Models;
 using System.Net;
-using System.Text;
 using Xunit;
 using DfRecord = Lemonkuma.Prober.DivingFish.Models.Record;
 
@@ -9,34 +8,6 @@ namespace Lemonkuma.Prober.Tests;
 
 public class DfBearerClientTests
 {
-    private sealed class RecordingHandler : HttpMessageHandler
-    {
-        private readonly Queue<Func<HttpRequestMessage, HttpResponseMessage>> _responders = new();
-
-        public List<RecordedRequest> Requests { get; } = [];
-
-        public void Respond(HttpStatusCode statusCode = HttpStatusCode.OK, string json = "{}") =>
-            _responders.Enqueue(_ => new HttpResponseMessage(statusCode)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json"),
-            });
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            string? body = request.Content is null
-                ? null
-                : await request.Content.ReadAsStringAsync(cancellationToken);
-            Requests.Add(new(request.Method, request.RequestUri!.AbsolutePath, body,
-                request.Content?.Headers.ContentType?.MediaType,
-                request.Headers.Authorization?.ToString()));
-            return _responders.Dequeue()(request);
-        }
-    }
-
-    private sealed record RecordedRequest(HttpMethod Method, string Path, string? Body, string? MediaType,
-        string? Authorization);
-
     private static DfBearerClient CreateClient(RecordingHandler handler) => new("test-token", handler);
 
     private const string EmptyPlayerJson = """

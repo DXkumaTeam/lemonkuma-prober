@@ -1,0 +1,57 @@
+using Lemonkuma.Prober.Common;
+
+namespace Lemonkuma.Prober.Authorization;
+
+public enum ProviderBindingState
+{
+    Pending,
+    Completed,
+    Expired,
+    Denied,
+}
+
+public enum ProviderLinkState
+{
+    Ready,
+    NeedsBinding,
+    NeedsReexchange,
+    Revoked,
+}
+
+/// <summary>
+/// Handed to the consumer so it can show the user where to approve. DivingFish uses a device code;
+/// providers with a plain redirect flow may only fill the URI fields.
+/// </summary>
+public sealed record BindingStart(
+    string? DeviceCode,
+    string VerificationUri,
+    string? VerificationUriComplete,
+    string? UserCode,
+    DateTimeOffset ExpiresAt,
+    TimeSpan Interval,
+    string? Subject = null);
+
+public sealed record ProviderToken(string AccessToken, DateTimeOffset ExpiresAt, string? RefreshToken = null);
+
+/// <summary>A user's relationship with one upstream; <see cref="Subject"/> is the provider-side key.</summary>
+public sealed record ProviderLink(string UserId, string Subject);
+
+/// <summary>
+/// One implementation per upstream (ADR-0007). Implementations cache tokens themselves and keep
+/// every failure mode as a state rather than guessing at call sites.
+/// </summary>
+public interface IProviderAuthorizer
+{
+    ProberType Provider { get; }
+
+    Task<BindingStart> BeginBindingAsync(string userId, string bindingLabel,
+        CancellationToken cancellationToken = default);
+
+    Task<ProviderBindingState> PollBindingAsync(BindingStart binding, CancellationToken cancellationToken = default);
+
+    Task<ProviderToken> GetAccessTokenAsync(ProviderLink link, CancellationToken cancellationToken = default);
+
+    Task<ProviderLinkState> ProbeAsync(ProviderLink link, CancellationToken cancellationToken = default);
+
+    Task RevokeAsync(ProviderLink link, CancellationToken cancellationToken = default);
+}

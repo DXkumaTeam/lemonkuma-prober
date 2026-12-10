@@ -11,3 +11,15 @@ _Avoid_: 把 Lemonkuma Prober 说成是"包在 DivingFish/Lxns 外面的一层"�
 **Common 模型**:
 DivingFish、Lxns、Lemonkuma Prober 三者各自数据格式的统一领域表示（玩家、成绩、曲目等）。各数据源的原始模型转换为 Common 类型后才在 Prober 内部使用或对外提供。
 _Avoid_: 直接用某一个数据源的原始模型代表玩家数据的通用概念。
+
+**第三方应用（App）**:
+经玩家授权、以 OAuth 代表其访问 Lemonkuma 数据的独立程序，有独立身份、登记的回调地址与 scope，可被玩家单独撤销。
+_Avoid_: 用「API Key」指代应用身份；把访问范围说成权限。
+
+**Personal Token（个人令牌）**:
+玩家只代表自己访问自己数据的凭据，用于自部署工具与导入脚本，可轮换、可撤销，不代表第三方应用。
+_Avoid_: 与第三方应用的授权混用；跟随水鱼叫成 `Import-Token`。
+
+**上游绑定（Link）**:
+一个玩家对 DivingFish 或 Lxns 的一条 OAuth 授权关系，记录上游账号标识、已获 scope 与状态；是同步任务可执行的前提。
+_Avoid_: 把绑定说成配置；把解绑说成注销。

@@ -1,0 +1,597 @@
+using Lemonkuma.Prober.Authorization.Server;
+using Lemonkuma.Prober.Common;
+using Lemonkuma.Prober.Persistence;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Xunit;
+using User = Lemonkuma.Prober.Persistence.User;
+
+namespace Lemonkuma.Prober.Tests;
+
+public sealed class MutableTimeProvider : TimeProvider
+{
+    private DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+
+    public void Advance(TimeSpan delta) => _now += delta;
+}
+
+public sealed class OAuthFactory : WebApplicationFactory<Program>
+{
+    public const string Issuer = "http://localhost";
+
+    public MutableTimeProvider Clock { get; } = new();
+
+    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+        builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["OAuth:Issuer"] = Issuer,
+                ["ConnectionStrings:Postgres"] = "Host=unused",
+            }));
+
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<DbContextOptions<ProberDbContext>>();
+            services.RemoveAll<DbContextOptions>();
+            services.RemoveAll<ProberDbContext>();
+            services.RemoveAll(typeof(IDbContextOptionsConfiguration<ProberDbContext>));
+            _connection.Open();
+            services.AddDbContext<ProberDbContext>(options => options.UseSqlite(_connection));
+            services.AddSingleton<TimeProvider>(Clock);
+            services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        });
+    }
+
+    public HttpClient NewClient() => CreateClient(new WebApplicationFactoryClientOptions
+    {
+        AllowAutoRedirect = false,
+        BaseAddress = new Uri(Issuer),
+    });
+
+    public void ResetDatabase()
+    {
+        _ = CreateClient();
+        using IServiceScope scope = Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ProberDbContext>().Database.EnsureCreated();
+    }
+}
+
+public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuthFactory>
+{
+    private static string Challenge(string verifier) =>
+        Base64UrlEncoder.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(verifier)));
+
+    private static string NewVerifier() => Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(48));
+
+    private async Task<(App App, string Secret)> CreateAppAsync(HttpClient client, DeploymentKind kind,
+        ReviewState review, params Scope[] scopes)
+    {
+        App app = new()
+        {
+            ClientId = "c-" + Guid.NewGuid().ToString("N"),
+            ClientSecretHash = "",
+            DeploymentKind = kind,
+            ReviewState = review,
+            Name = "测试应用",
+            Description = "描述<script>",
+        };
+        app.RedirectUris.Add(new AppRedirectUri { Uri = "https://app.example/callback" });
+        foreach (Scope scope in scopes)
+        {
+            app.Scopes.Add(new AppScope { Scope = scope });
+        }
+
+        string secret = "";
+        if (kind == DeploymentKind.Confidential)
+        {
+            secret = "s-" + Guid.NewGuid().ToString("N");
+            app.ClientSecretHash = TokenHasher.Hash(secret);
+        }
+
+        using IServiceScope scope_ = factory.Services.CreateScope();
+        ProberDbContext context = scope_.ServiceProvider.GetRequiredService<ProberDbContext>();
+        context.Apps.Add(app);
+        await context.SaveChangesAsync();
+        return (app, secret);
+    }
+
+    private async Task<User> CreateUserAsync(string name)
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        User user = new() { DisplayName = name };
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+        return user;
+    }
+
+    private static void AsUser(HttpClient client, User user)
+    {
+        client.DefaultRequestHeaders.Remove("X-Kuma-User");
+        client.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
+    }
+
+    private async Task<HttpResponseMessage> AuthorizeAsync(HttpClient client, User user, App app, string verifier,
+        Scope[] scopes, string state = "st", string? nonce = null, string? challenge = null)
+    {
+        AsUser(client, user);
+        List<KeyValuePair<string, string>> pairs =
+        [
+            new("response_type", "code"),
+            new("decision", "approve"),
+            new("client_id", app.ClientId),
+            new("redirect_uri", "https://app.example/callback"),
+            new("state", state),
+            new("code_challenge", challenge ?? Challenge(verifier)),
+            new("nonce", nonce ?? ""),
+            new("scope", string.Join(' ', scopes.Select(ScopeWire.ToWire))),
+        ];
+        pairs.AddRange(scopes.Select(x => new KeyValuePair<string, string>("granted", ScopeWire.ToWire(x))));
+
+        return await client.PostAsync("/oauth/authorize", new FormUrlEncodedContent(pairs));
+    }
+
+    private static string CodeFrom(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        string location = response.Headers.Location!.ToString();
+        return Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(location).Query)["code"]!;
+    }
+
+    private static async Task<Dictionary<string, JsonElement>> TokenAsync(HttpClient client, string clientId,
+        string? secret, Dictionary<string, string> form)
+    {
+        client.DefaultRequestHeaders.Authorization = secret is null
+            ? null
+            : System.Net.Http.Headers.AuthenticationHeaderValue.Parse(ClientAuthenticator.Basic(clientId, secret));
+        if (secret is null)
+        {
+            form["client_id"] = clientId;
+        }
+
+        HttpResponseMessage response = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(form));
+        string body = await response.Content.ReadAsStringAsync();
+        using JsonDocument document = JsonDocument.Parse(body);
+        Dictionary<string, JsonElement> result = document.RootElement.EnumerateObject()
+            .ToDictionary(x => x.Name, x => x.Value.Clone());
+        response.Headers.TryGetValues("WWW-Authenticate", out _);
+        return result;
+    }
+
+    private async Task<JsonWebToken> ValidateWithJwksAsync(HttpClient client, string token)
+    {
+        string jwks = await client.GetStringAsync("/.well-known/jwks.json");
+        JsonWebTokenHandler handler = new();
+        TokenValidationResult result = await handler.ValidateTokenAsync(token, new TokenValidationParameters
+        {
+            ValidIssuer = OAuthFactory.Issuer,
+            ValidAudience = OAuthFactory.Issuer,
+            IssuerSigningKeys = new JsonWebKeySet(jwks).GetSigningKeys(),
+            ValidateLifetime = true,
+        });
+
+        Assert.True(result.IsValid, result.Exception?.Message);
+        return (JsonWebToken)result.SecurityToken;
+    }
+
+    [Fact]
+    public async Task DiscoveryAdvertisesPkceAndAllGrants()
+    {
+        HttpClient client = factory.NewClient();
+        string json = await client.GetStringAsync("/.well-known/oauth-authorization-server");
+        using JsonDocument document = JsonDocument.Parse(json);
+
+        JsonElement methods = document.RootElement.GetProperty("code_challenge_methods_supported");
+        Assert.Equal("S256", methods[0].GetString());
+        Assert.Contains("on-behalf-of", document.RootElement.GetProperty("grant_types_supported").ToString());
+        Assert.Equal(OAuthFactory.Issuer, document.RootElement.GetProperty("issuer").GetString());
+    }
+
+    [Fact]
+    public async Task AuthorizationCodeFlowIssuesTokenThatVerifiesAndCarriesClaims()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
+            Scope.ProfileRead, Scope.RecordsRead);
+        User user = await CreateUserAsync("alice");
+        string verifier = NewVerifier();
+
+        HttpResponseMessage consent = await AuthorizeAsync(client, user, app, verifier,
+            [Scope.ProfileRead, Scope.RecordsRead], nonce: "nonce-1");
+        string code = CodeFrom(consent);
+
+        Dictionary<string, JsonElement> token = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["redirect_uri"] = "https://app.example/callback",
+            ["code_verifier"] = verifier,
+        });
+
+        Assert.False(token.ContainsKey("error"));
+        string access = token["access_token"].GetString()!;
+        JsonWebToken jwt = await ValidateWithJwksAsync(client, access);
+        Assert.Equal(user.Id.ToString(), jwt.Subject);
+        Assert.Equal("nonce-1", jwt.GetClaim("nonce").Value);
+        Assert.Contains("records.read", jwt.GetClaim("scope").Value);
+        Assert.Equal(OAuthFactory.Issuer, jwt.Audiences.Single());
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", access);
+        JsonElement info = await client.GetFromJsonAsync<JsonElement>("/oauth/userinfo");
+        Assert.Equal(user.Id, info.GetProperty("sub").GetGuid());
+    }
+
+    [Fact]
+    public async Task MissingStateOrChallengeRedirectsWithInvalidRequest()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, _) = await CreateAppAsync(client, DeploymentKind.Public, ReviewState.Approved, Scope.ProfileRead);
+        User user = await CreateUserAsync("bob");
+        AsUser(client, user);
+
+        Dictionary<string, string> form = new()
+        {
+            ["response_type"] = "code",
+            ["decision"] = "approve",
+            ["client_id"] = app.ClientId,
+            ["redirect_uri"] = "https://app.example/callback",
+            ["state"] = "st",
+            ["code_challenge"] = Challenge(NewVerifier()),
+            ["scope"] = ScopeWire.ProfileRead,
+            ["granted"] = ScopeWire.ProfileRead,
+        };
+
+        form["state"] = "";
+        HttpResponseMessage noState = await client.PostAsync("/oauth/authorize", new FormUrlEncodedContent(form));
+        Assert.Contains("error=invalid_request", noState.Headers.Location!.ToString());
+
+        form["state"] = "st";
+        form["code_challenge"] = "";
+        HttpResponseMessage noChallenge = await client.PostAsync("/oauth/authorize", new FormUrlEncodedContent(form));
+        Assert.Contains("error=invalid_request", noChallenge.Headers.Location!.ToString());
+        Assert.Contains("state=st", noChallenge.Headers.Location!.ToString());
+    }
+
+    [Fact]
+    public async Task WrongVerifierIsRejected()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
+            Scope.ProfileRead);
+        User user = await CreateUserAsync("carol");
+
+        string code = CodeFrom(await AuthorizeAsync(client, user, app, NewVerifier(), [Scope.ProfileRead]));
+        Dictionary<string, JsonElement> token = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["redirect_uri"] = "https://app.example/callback",
+            ["code_verifier"] = NewVerifier(),
+        });
+
+        Assert.Equal("invalid_grant", token["error"].GetString());
+    }
+
+    [Fact]
+    public async Task ReplayingCodeRevokesIssuedTokens()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
+            Scope.ProfileRead);
+        User user = await CreateUserAsync("dave");
+        string verifier = NewVerifier();
+        string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
+
+        Dictionary<string, string> redemption = new()
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["redirect_uri"] = "https://app.example/callback",
+            ["code_verifier"] = verifier,
+        };
+        Dictionary<string, JsonElement> first = await TokenAsync(client, app.ClientId, secret, new(redemption));
+        Assert.False(first.ContainsKey("error"));
+
+        Dictionary<string, JsonElement> replay = await TokenAsync(client, app.ClientId, secret, new(redemption));
+        Assert.Equal("invalid_grant", replay["error"].GetString());
+
+        client.DefaultRequestHeaders.Authorization = new("Bearer", first["access_token"].GetString());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/oauth/userinfo")).StatusCode);
+
+        Dictionary<string, JsonElement> refresh = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = first["refresh_token"].GetString()!,
+        });
+        Assert.Equal("invalid_grant", refresh["error"].GetString());
+    }
+
+    [Fact]
+    public async Task RefreshRotationInvalidatesTheOldToken()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
+            Scope.ProfileRead);
+        User user = await CreateUserAsync("erin");
+        string verifier = NewVerifier();
+        string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
+        Dictionary<string, JsonElement> first = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["redirect_uri"] = "https://app.example/callback",
+            ["code_verifier"] = verifier,
+        });
+        string oldRefresh = first["refresh_token"].GetString()!;
+
+        Dictionary<string, JsonElement> rotated = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = oldRefresh,
+        });
+        Assert.False(rotated.ContainsKey("error"));
+        Assert.NotEqual(oldRefresh, rotated["refresh_token"].GetString());
+
+        Dictionary<string, JsonElement> reused = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = oldRefresh,
+        });
+        Assert.Equal("invalid_grant", reused["error"].GetString());
+    }
+
+    [Fact]
+    public async Task DeviceFlowPendingSlowDownApproveAndIssue()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
+            Scope.ProfileRead);
+        User user = await CreateUserAsync("frank");
+
+        client.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(
+            Encoding.UTF8.GetBytes($"{app.ClientId}:{secret}")));
+        HttpResponseMessage start = await client.PostAsync("/oauth/device_authorization", new FormUrlEncodedContent(
+            new Dictionary<string, string> { ["scope"] = ScopeWire.ProfileRead, ["binding_label"] = "QQ 123" }));
+        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+        using JsonDocument document = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        string deviceCode = document.RootElement.GetProperty("device_code").GetString()!;
+        string userCode = document.RootElement.GetProperty("user_code").GetString()!;
+
+        Dictionary<string, JsonElement> pending = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = TokenGrantService.DeviceCodeGrant,
+            ["device_code"] = deviceCode,
+        });
+        Assert.Equal("authorization_pending", pending["error"].GetString());
+
+        Dictionary<string, JsonElement> fast = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = TokenGrantService.DeviceCodeGrant,
+            ["device_code"] = deviceCode,
+        });
+        Assert.Equal("slow_down", fast["error"].GetString());
+
+        AsUser(client, user);
+        HttpResponseMessage approve = await client.PostAsync("/oauth/device", new FormUrlEncodedContent(
+            new Dictionary<string, string>
+            {
+                ["user_code"] = userCode,
+                ["decision"] = "approve",
+                ["granted"] = ScopeWire.ProfileRead,
+            }));
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+        factory.Clock.Advance(TimeSpan.FromSeconds(20));
+        Dictionary<string, JsonElement> issued = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = TokenGrantService.DeviceCodeGrant,
+            ["device_code"] = deviceCode,
+        });
+        Assert.False(issued.ContainsKey("error"));
+        JsonWebToken jwt = await ValidateWithJwksAsync(client, issued["access_token"].GetString()!);
+        Assert.Equal(user.Id.ToString(), jwt.Subject);
+    }
+
+    [Fact]
+    public async Task OnBehalfOfNeedsConfidentialClientAndConsent()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App secretApp, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential,
+            ReviewState.Approved, Scope.ProfileRead);
+        (App publicApp, _) = await CreateAppAsync(client, DeploymentKind.Public, ReviewState.Approved,
+            Scope.ProfileRead);
+        User user = await CreateUserAsync("grace");
+
+        Dictionary<string, JsonElement> publicAttempt = await TokenAsync(client, publicApp.ClientId, null, new()
+        {
+            ["grant_type"] = TokenGrantService.OnBehalfOfGrant,
+            ["subject"] = "sub:" + user.Id,
+        });
+        Assert.Equal("unauthorized_client", publicAttempt["error"].GetString());
+
+        Dictionary<string, JsonElement> unknown = await TokenAsync(client, secretApp.ClientId, secret, new()
+        {
+            ["grant_type"] = TokenGrantService.OnBehalfOfGrant,
+            ["subject"] = "ref:" + new string('a', 64),
+        });
+        Assert.Equal("consent_required", unknown["error"].GetString());
+
+        string verifier = NewVerifier();
+        string code = CodeFrom(await AuthorizeAsync(client, user, secretApp, verifier, [Scope.ProfileRead]));
+        await TokenAsync(client, secretApp.ClientId, secret, new()
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["redirect_uri"] = "https://app.example/callback",
+            ["code_verifier"] = verifier,
+        });
+
+        Dictionary<string, JsonElement> issued = await TokenAsync(client, secretApp.ClientId, secret, new()
+        {
+            ["grant_type"] = TokenGrantService.OnBehalfOfGrant,
+            ["subject"] = "sub:" + user.Id,
+        });
+        Assert.False(issued.ContainsKey("error"));
+        Assert.Equal(300, issued["expires_in"].GetInt32());
+    }
+
+    [Fact]
+    public async Task ClientKindMismatchesAreRejected()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App publicApp, _) = await CreateAppAsync(client, DeploymentKind.Public, ReviewState.Approved,
+            Scope.ProfileRead);
+        (App secretApp, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential,
+            ReviewState.Approved, Scope.ProfileRead);
+
+        Dictionary<string, JsonElement> publicWithSecret = await TokenAsync(client, publicApp.ClientId, "nope",
+            new() { ["grant_type"] = "refresh_token", ["refresh_token"] = "x" });
+        Assert.Equal("invalid_client", publicWithSecret["error"].GetString());
+
+        Dictionary<string, JsonElement> missingSecret = await TokenAsync(client, secretApp.ClientId, null,
+            new() { ["grant_type"] = "refresh_token", ["refresh_token"] = "x" });
+        Assert.Equal("invalid_client", missingSecret["error"].GetString());
+
+        Dictionary<string, JsonElement> wrongSecret = await TokenAsync(client, secretApp.ClientId, "wrong",
+            new() { ["grant_type"] = "refresh_token", ["refresh_token"] = "x" });
+        Assert.Equal("invalid_client", wrongSecret["error"].GetString());
+    }
+
+    [Fact]
+    public async Task WriteScopeIsStrippedUntilTheAppIsApproved()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Pending,
+            Scope.RecordsRead, Scope.RecordsWrite);
+        User user = await CreateUserAsync("heidi");
+        string verifier = NewVerifier();
+
+        string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier,
+            [Scope.RecordsRead, Scope.RecordsWrite]));
+        Dictionary<string, JsonElement> token = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["redirect_uri"] = "https://app.example/callback",
+            ["code_verifier"] = verifier,
+        });
+        Assert.Equal(ScopeWire.RecordsRead, token["scope"].GetString());
+
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            (await context.Apps.SingleAsync(x => x.Id == app.Id)).ReviewState = ReviewState.Approved;
+            await context.SaveChangesAsync();
+        }
+
+        string verifier2 = NewVerifier();
+        HttpResponseMessage second = await AuthorizeAsync(client, user, app, verifier2,
+            [Scope.RecordsRead, Scope.RecordsWrite]);
+        if (second.StatusCode != HttpStatusCode.Redirect)
+        {
+            string failureBody = (await second.Content.ReadAsStringAsync()).Replace('\n', ' ');
+            Assert.Fail(second.StatusCode + " " + failureBody[..Math.Min(800, failureBody.Length)]);
+        }
+
+        string code2 = CodeFrom(second);
+        Dictionary<string, JsonElement> approved = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code2,
+            ["redirect_uri"] = "https://app.example/callback",
+            ["code_verifier"] = verifier2,
+            ["scope"] = ScopeWire.RecordsRead + " " + ScopeWire.RecordsWrite,
+        });
+        Assert.Equal("records.read records.write", approved["scope"].GetString());
+    }
+
+    [Fact]
+    public async Task RevokingRefreshTokenKillsTheGrant()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
+            Scope.ProfileRead);
+        User user = await CreateUserAsync("ivan");
+        string verifier = NewVerifier();
+        string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
+        Dictionary<string, JsonElement> token = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["redirect_uri"] = "https://app.example/callback",
+            ["code_verifier"] = verifier,
+        });
+        string refresh = token["refresh_token"].GetString()!;
+
+        client.DefaultRequestHeaders.Authorization = new("Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{app.ClientId}:{secret}")));
+        HttpResponseMessage revoked = await client.PostAsync("/oauth/revoke", new FormUrlEncodedContent(
+            new Dictionary<string, string> { ["token"] = refresh, ["token_type_hint"] = "refresh_token" }));
+        Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
+
+        Dictionary<string, JsonElement> refreshAttempt = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = refresh,
+        });
+        Assert.Equal("invalid_grant", refreshAttempt["error"].GetString());
+
+        // ADR-0006 lets an already-issued access token live at most 15 more minutes.
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token["access_token"].GetString());
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/oauth/userinfo")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ConsentPageShowsTheAppAndRejectsUnregisteredRedirect()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, _) = await CreateAppAsync(client, DeploymentKind.Public, ReviewState.Approved, Scope.ProfileRead);
+        User user = await CreateUserAsync("judy");
+        AsUser(client, user);
+
+        string query = $"?response_type=code&client_id={app.ClientId}&redirect_uri=" +
+            Uri.EscapeDataString("https://app.example/callback") +
+            $"&state=st&code_challenge={Challenge(NewVerifier())}&scope={ScopeWire.ProfileRead}";
+        HttpResponseMessage page = await client.GetAsync("/oauth/authorize" + query);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        string html = await page.Content.ReadAsStringAsync();
+        Assert.Contains("测试应用", html);
+        Assert.Contains("描述&lt;script&gt;", html);
+
+        HttpResponseMessage badRedirect = await client.GetAsync(
+            $"/oauth/authorize?response_type=code&client_id={app.ClientId}&redirect_uri=https%3A%2F%2Fevil.example");
+        Assert.Equal(HttpStatusCode.BadRequest, badRedirect.StatusCode);
+    }
+}

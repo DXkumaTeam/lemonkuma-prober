@@ -13,6 +13,9 @@ public class ProberDbContext(DbContextOptions<ProberDbContext> options, SecretPr
     public DbSet<ProviderLink> ProviderLinks => Set<ProviderLink>();
     public DbSet<PersonalToken> PersonalTokens => Set<PersonalToken>();
     public DbSet<QuotaCounter> QuotaCounters => Set<QuotaCounter>();
+    public DbSet<SigningKey> SigningKeys => Set<SigningKey>();
+    public DbSet<AuthorizationCode> AuthorizationCodes => Set<AuthorizationCode>();
+    public DbSet<DeviceCode> DeviceCodes => Set<DeviceCode>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -57,6 +60,10 @@ public class ProberDbContext(DbContextOptions<ProberDbContext> options, SecretPr
         modelBuilder.Entity<Authorization>(authorization =>
         {
             authorization.HasIndex(x => new { x.UserId, x.AppId }).IsUnique();
+            authorization.Property(x => x.SubjectRef).HasMaxLength(64);
+            authorization.Property(x => x.BindingLabel).HasMaxLength(64);
+            authorization.HasIndex(x => new { x.AppId, x.SubjectRef }).IsUnique()
+                .HasFilter("\"SubjectRef\" IS NOT NULL");
 
             authorization.HasMany(x => x.Scopes).WithOne(x => x.Authorization!)
                 .HasForeignKey(x => x.AuthorizationId).OnDelete(DeleteBehavior.Cascade);
@@ -102,6 +109,45 @@ public class ProberDbContext(DbContextOptions<ProberDbContext> options, SecretPr
         modelBuilder.Entity<QuotaCounter>(quota =>
         {
             quota.HasIndex(x => new { x.AppId, x.UserId, x.Day }).IsUnique();
+        });
+
+        modelBuilder.Entity<SigningKey>(key =>
+        {
+            key.Property(x => x.Kid).HasMaxLength(64);
+            key.HasIndex(x => x.Kid).IsUnique();
+            key.Property(x => x.ProtectedPrivateKey)
+                .HasConversion(v => protector.Protect(v!), v => protector.Unprotect(v));
+            key.Property(x => x.PublicKey).HasMaxLength(2048);
+        });
+
+        modelBuilder.Entity<AuthorizationCode>(code =>
+        {
+            code.Property(x => x.CodeHash).HasMaxLength(64);
+            code.HasIndex(x => x.CodeHash).IsUnique();
+            code.Property(x => x.RedirectUri).HasMaxLength(400);
+            code.Property(x => x.CodeChallenge).HasMaxLength(128);
+            code.Property(x => x.Nonce).HasMaxLength(128);
+            code.Property(x => x.Scope).HasMaxLength(200);
+            code.HasOne(x => x.App).WithMany().HasForeignKey(x => x.AppId).OnDelete(DeleteBehavior.Cascade);
+            code.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            code.HasOne(x => x.Authorization).WithMany().HasForeignKey(x => x.AuthorizationId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DeviceCode>(code =>
+        {
+            code.Property(x => x.DeviceCodeHash).HasMaxLength(64);
+            code.HasIndex(x => x.DeviceCodeHash).IsUnique();
+            code.Property(x => x.UserCode).HasMaxLength(16);
+            code.HasIndex(x => x.UserCode).IsUnique();
+            code.Property(x => x.Scope).HasMaxLength(200);
+            code.Property(x => x.BindingLabel).HasMaxLength(64);
+            code.Property(x => x.SubjectRef).HasMaxLength(64);
+            code.Property(x => x.State).HasConversion<string>().HasMaxLength(16);
+            code.HasOne(x => x.App).WithMany().HasForeignKey(x => x.AppId).OnDelete(DeleteBehavior.Cascade);
+            code.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            code.HasOne(x => x.Authorization).WithMany().HasForeignKey(x => x.AuthorizationId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

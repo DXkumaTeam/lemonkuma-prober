@@ -31,6 +31,23 @@ namespace Lemonkuma.Prober.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "SigningKeys",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    Kid = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    ProtectedPrivateKey = table.Column<string>(type: "text", nullable: false),
+                    PublicKey = table.Column<string>(type: "character varying(2048)", maxLength: 2048, nullable: false),
+                    CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    RetiredAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    NotAfter = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_SigningKeys", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "Users",
                 columns: table => new
                 {
@@ -110,6 +127,8 @@ namespace Lemonkuma.Prober.Migrations
                     UserId = table.Column<Guid>(type: "uuid", nullable: false),
                     AppId = table.Column<Guid>(type: "uuid", nullable: false),
                     Version = table.Column<int>(type: "integer", nullable: false),
+                    SubjectRef = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                    BindingLabel = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
                     CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     RevokedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
                 },
@@ -176,6 +195,47 @@ namespace Lemonkuma.Prober.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "AuthorizationCodes",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    CodeHash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    AppId = table.Column<Guid>(type: "uuid", nullable: false),
+                    UserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    RedirectUri = table.Column<string>(type: "character varying(400)", maxLength: 400, nullable: false),
+                    CodeChallenge = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
+                    Nonce = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: true),
+                    Scope = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                    CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    ExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    ConsumedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    AuthorizationId = table.Column<Guid>(type: "uuid", nullable: false),
+                    IssuedRefreshTokenId = table.Column<Guid>(type: "uuid", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_AuthorizationCodes", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_AuthorizationCodes_Apps_AppId",
+                        column: x => x.AppId,
+                        principalTable: "Apps",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_AuthorizationCodes_Authorizations_AuthorizationId",
+                        column: x => x.AuthorizationId,
+                        principalTable: "Authorizations",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_AuthorizationCodes_Users_UserId",
+                        column: x => x.UserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "AuthorizationScope",
                 columns: table => new
                 {
@@ -190,6 +250,50 @@ namespace Lemonkuma.Prober.Migrations
                         name: "FK_AuthorizationScope_Authorizations_AuthorizationId",
                         column: x => x.AuthorizationId,
                         principalTable: "Authorizations",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "DeviceCodes",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    DeviceCodeHash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    UserCode = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                    AppId = table.Column<Guid>(type: "uuid", nullable: false),
+                    UserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    Scope = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                    BindingLabel = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                    SubjectRef = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                    State = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                    Interval = table.Column<int>(type: "integer", nullable: false),
+                    CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    ExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    LastPolledAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    DecidedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    ConsumedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    AuthorizationId = table.Column<Guid>(type: "uuid", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_DeviceCodes", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_DeviceCodes_Apps_AppId",
+                        column: x => x.AppId,
+                        principalTable: "Apps",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_DeviceCodes_Authorizations_AuthorizationId",
+                        column: x => x.AuthorizationId,
+                        principalTable: "Authorizations",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_DeviceCodes_Users_UserId",
+                        column: x => x.UserId,
+                        principalTable: "Users",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
@@ -234,9 +338,32 @@ namespace Lemonkuma.Prober.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_Authorizations_AppId",
-                table: "Authorizations",
+                name: "IX_AuthorizationCodes_AppId",
+                table: "AuthorizationCodes",
                 column: "AppId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AuthorizationCodes_AuthorizationId",
+                table: "AuthorizationCodes",
+                column: "AuthorizationId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AuthorizationCodes_CodeHash",
+                table: "AuthorizationCodes",
+                column: "CodeHash",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AuthorizationCodes_UserId",
+                table: "AuthorizationCodes",
+                column: "UserId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Authorizations_AppId_SubjectRef",
+                table: "Authorizations",
+                columns: new[] { "AppId", "SubjectRef" },
+                unique: true,
+                filter: "\"SubjectRef\" IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Authorizations_UserId_AppId",
@@ -249,6 +376,33 @@ namespace Lemonkuma.Prober.Migrations
                 table: "AuthorizationScope",
                 columns: new[] { "AuthorizationId", "Scope" },
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DeviceCodes_AppId",
+                table: "DeviceCodes",
+                column: "AppId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DeviceCodes_AuthorizationId",
+                table: "DeviceCodes",
+                column: "AuthorizationId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DeviceCodes_DeviceCodeHash",
+                table: "DeviceCodes",
+                column: "DeviceCodeHash",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DeviceCodes_UserCode",
+                table: "DeviceCodes",
+                column: "UserCode",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DeviceCodes_UserId",
+                table: "DeviceCodes",
+                column: "UserId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_PersonalTokens_TokenHash",
@@ -291,6 +445,12 @@ namespace Lemonkuma.Prober.Migrations
                 table: "RefreshTokens",
                 column: "TokenHash",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SigningKeys_Kid",
+                table: "SigningKeys",
+                column: "Kid",
+                unique: true);
         }
 
         /// <inheritdoc />
@@ -303,7 +463,13 @@ namespace Lemonkuma.Prober.Migrations
                 name: "AppScope");
 
             migrationBuilder.DropTable(
+                name: "AuthorizationCodes");
+
+            migrationBuilder.DropTable(
                 name: "AuthorizationScope");
+
+            migrationBuilder.DropTable(
+                name: "DeviceCodes");
 
             migrationBuilder.DropTable(
                 name: "PersonalTokens");
@@ -316,6 +482,9 @@ namespace Lemonkuma.Prober.Migrations
 
             migrationBuilder.DropTable(
                 name: "RefreshTokens");
+
+            migrationBuilder.DropTable(
+                name: "SigningKeys");
 
             migrationBuilder.DropTable(
                 name: "Authorizations");

@@ -28,3 +28,11 @@ public enum ProviderLinkState
     NeedsReexchange,
     Revoked,
 }
+
+public enum DeviceCodeState
+{
+    Pending,
+    Approved,
+    Denied,
+    Consumed,
+}

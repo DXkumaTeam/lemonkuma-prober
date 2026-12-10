@@ -4,7 +4,7 @@ namespace Lemonkuma.Prober.DivingFish;
 
 public abstract class DfDataClient : DfClient
 {
-    protected DfDataClient(string name, string token) =>
+    protected DfDataClient(string name, string token, HttpMessageHandler? handler = null) : base(handler) =>
         _httpClient.DefaultRequestHeaders.TryAddWithoutValidation(name, token);
 
     // The backend reuses the "message" key for the deleted-row count on success (it's only an

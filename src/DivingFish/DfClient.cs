@@ -1,5 +1,7 @@
 using Lemonkuma.Prober.DivingFish.Enums;
 using Lemonkuma.Utils;
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -23,9 +25,9 @@ public abstract class DfClient
     protected HttpClient _httpClient;
     protected JsonSerializerOptions _jsonOptions;
 
-    protected DfClient()
+    protected DfClient(HttpMessageHandler? handler = null)
     {
-        _httpClient = new(SharedHandler, false)
+        _httpClient = new(handler ?? SharedHandler, false)
         {
             BaseAddress = new("https://www.diving-fish.com/")
         };
@@ -45,6 +47,16 @@ public abstract class DfClient
         HttpResponseMessage response = await _httpClient.PostAsJsonAsync(path, value, _jsonOptions, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
         return response;
+    }
+
+    // Distinct from PostAsync<TValue>: the HTML import endpoint documents a raw text/html body,
+    // which PostAsJsonAsync would quote and send as application/json.
+    protected async Task PostAsync(string path, string content, string mediaType,
+        CancellationToken cancellationToken = default)
+    {
+        using StringContent body = new(content, Encoding.UTF8, mediaType);
+        using HttpResponseMessage response = await _httpClient.PostAsync(path, body, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
     }
 
     protected async Task<TResult> PostAsync<TValue, TResult>(string path, TValue value,
@@ -83,9 +95,26 @@ public abstract class DfClient
         {
         }
 
-        throw new HttpRequestException(
-            message ?? $"Request failed with status code {(int)response.StatusCode}.", null, response.StatusCode);
+        throw new DfApiException(
+            ClassifyError(response.StatusCode, message),
+            message ?? $"Request failed with status code {(int)response.StatusCode}.",
+            response.StatusCode);
     }
+
+    private static DfErrorKind ClassifyError(HttpStatusCode statusCode, string? message) => statusCode switch
+    {
+        HttpStatusCode.Unauthorized => DfErrorKind.Unauthorized,
+        HttpStatusCode.TooManyRequests => DfErrorKind.RateLimited,
+        HttpStatusCode.Forbidden when message?.Contains("缺少权限", StringComparison.Ordinal) == true =>
+            DfErrorKind.ScopeMissing,
+        HttpStatusCode.Forbidden when message?.Contains("同意用户协议", StringComparison.Ordinal) == true =>
+            DfErrorKind.AgreementRequired,
+        HttpStatusCode.Forbidden => DfErrorKind.Forbidden,
+        HttpStatusCode.BadRequest when message?.Contains("用户不存在", StringComparison.Ordinal) == true ||
+                                       message?.Contains("no such user", StringComparison.Ordinal) == true =>
+            DfErrorKind.UserGone,
+        _ => DfErrorKind.Other,
+    };
 
     private record StatusResponse
     {

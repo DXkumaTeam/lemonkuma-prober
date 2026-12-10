@@ -122,6 +122,8 @@ public sealed class DivingFishAuthorizer : IProviderAuthorizer
         }
     }
 
+    public void Invalidate(ProviderLink link) => _tokens.TryRemove(link.Subject, out _);
+
     public async Task RevokeAsync(ProviderLink link, CancellationToken cancellationToken = default)
     {
         if (_tokens.TryRemove(link.Subject, out ProviderToken token))

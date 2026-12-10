@@ -53,5 +53,8 @@ public interface IProviderAuthorizer
 
     Task<ProviderLinkState> ProbeAsync(ProviderLink link, CancellationToken cancellationToken = default);
 
+    /// <summary>Drops a cached token without calling the provider — use after a 401.</summary>
+    void Invalidate(ProviderLink link);
+
     Task RevokeAsync(ProviderLink link, CancellationToken cancellationToken = default);
 }

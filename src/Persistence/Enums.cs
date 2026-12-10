@@ -26,6 +26,7 @@ public enum ProviderLinkState
     Active,
     NeedsBinding,
     NeedsReexchange,
+    NeedsPermission,
     Revoked,
 }
 

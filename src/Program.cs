@@ -1,4 +1,5 @@
 using Lemonkuma.Prober.Authorization;
+using Lemonkuma.Prober.Authorization.Hosting;
 using Lemonkuma.Prober.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,6 +14,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddDbContext<ProberDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
 builder.Services.AddOAuthServer(builder.Configuration);
+builder.Services.AddProviderIntegration(builder.Configuration);
 
 var app = builder.Build();
 

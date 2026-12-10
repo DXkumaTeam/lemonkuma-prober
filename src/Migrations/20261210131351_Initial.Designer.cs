@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Lemonkuma.Prober.Migrations
 {
     [DbContext(typeof(ProberDbContext))]
-    [Migration("20261210100737_Initial")]
+    [Migration("20261210131351_Initial")]
     partial class Initial
     {
         /// <inheritdoc />

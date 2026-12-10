@@ -31,7 +31,7 @@ public sealed class MutableTimeProvider : TimeProvider
     public void Advance(TimeSpan delta) => _now += delta;
 }
 
-public sealed class OAuthFactory : WebApplicationFactory<Program>
+public class OAuthFactory : WebApplicationFactory<Program>
 {
     public const string Issuer = "http://localhost";
 

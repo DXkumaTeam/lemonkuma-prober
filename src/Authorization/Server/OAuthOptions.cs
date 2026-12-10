@@ -21,4 +21,10 @@ public sealed class OAuthOptions
     public int DataCallsPerAppPerDayPerUser { get; set; } = 20;
     public int ExchangesPerUserPerHour { get; set; } = 60;
     public int ExchangesPerAppPerHour { get; set; } = 3000;
+
+    public int PersonalTokenCallsPerMinute { get; set; } = 120;
+    public int PersonalTokenLifetimeDays { get; set; } = 90;
+
+    /// <summary>A self-hosted instance can turn off third-party registration and keep personal tokens.</summary>
+    public bool ThirdPartyAppsEnabled { get; set; } = true;
 }

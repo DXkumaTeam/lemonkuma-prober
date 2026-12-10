@@ -18,6 +18,7 @@ public sealed class OAuthTokenController(
     DeviceCodeService devices,
     AccessTokenService tokens,
     GrantStore grantStore,
+    BearerAuthService auth,
     IIssuerProvider issuer,
     ICurrentUser currentUser,
     TimeProvider time,
@@ -30,6 +31,12 @@ public sealed class OAuthTokenController(
         try
         {
             App app = await clients.AuthenticateAsync(Request, form, cancellationToken);
+            if (!options.Value.ThirdPartyAppsEnabled)
+            {
+                throw new OAuthException(HttpStatusCode.Unauthorized, OAuthError.UnauthorizedClient,
+                    "Third-party apps are disabled on this instance.");
+            }
+
             TokenResponse response = await grants.HandleAsync(form["grant_type"].ToString(), app, form,
                 issuer.Get(Request), cancellationToken);
 
@@ -62,6 +69,12 @@ public sealed class OAuthTokenController(
         try
         {
             App app = await clients.AuthenticateAsync(Request, form, cancellationToken);
+            if (!options.Value.ThirdPartyAppsEnabled)
+            {
+                throw new OAuthException(HttpStatusCode.Unauthorized, OAuthError.UnauthorizedClient,
+                    "Third-party apps are disabled on this instance.");
+            }
+
             IReadOnlyList<Scope> requested = ScopeWire.ParseRequested(form["scope"].ToString());
             IReadOnlyList<Scope> granted = ScopeWire.Grant(app, requested);
             if (granted.Count == 0)
@@ -138,17 +151,16 @@ public sealed class OAuthTokenController(
     [HttpPost("/oauth/userinfo")]
     public async Task<IActionResult> UserInfo(CancellationToken cancellationToken)
     {
-        string header = Request.Headers.Authorization.ToString();
-        string? bearer = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-            ? header["Bearer ".Length..].Trim()
-            : null;
-
-        AccessTokenInfo? info = bearer is null
-            ? null
-            : await tokens.ValidateAsync(bearer, issuer.Get(Request), cancellationToken);
+        AccessTokenInfo? info = await auth.IdentifyAsync(HttpContext, cancellationToken);
 
         if (info is null)
         {
+            // IdentifyAsync already answered for a rate-limited personal token.
+            if (Response.HasStarted)
+            {
+                return new EmptyResult();
+            }
+
             Response.Headers.WWWAuthenticate = $"Bearer error=\"{OAuthError.InvalidToken}\"";
             return Unauthorized(new { error = OAuthError.InvalidToken, error_description = "Invalid access token." });
         }
@@ -157,7 +169,7 @@ public sealed class OAuthTokenController(
         {
             sub = info.User.Id,
             username = info.User.DisplayName,
-            client_id = info.App.ClientId,
+            client_id = info.App?.ClientId ?? "personal",
             scope = ScopeWire.Canonicalize(info.Scopes),
         });
     }
@@ -188,12 +200,12 @@ public sealed class OAuthTokenController(
         CancellationToken cancellationToken)
     {
         AccessTokenInfo? info = await tokens.ValidateAsync(presented, issuer.Get(Request), cancellationToken);
-        if (info is null || info.App.Id != app.Id)
+        if (info is null || info.App is null || info.App.Id != app.Id)
         {
             return false;
         }
 
-        await grantStore.RevokeAsync(info.Authorization, cancellationToken);
+        await grantStore.RevokeAsync(info.Authorization!, cancellationToken);
         return true;
     }
 

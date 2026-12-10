@@ -1,6 +1,7 @@
 using PersistenceAuthorization = Lemonkuma.Prober.Persistence.Authorization;
 using Lemonkuma.Prober.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Lemonkuma.Prober.Authorization.Server;
 
@@ -14,7 +15,11 @@ public sealed record AuthorizeRequest(
     string? Nonce,
     string Scope);
 
-public sealed class AuthorizeService(ProberDbContext context, ICurrentUser currentUser, GrantStore grants)
+public sealed class AuthorizeService(
+    ProberDbContext context,
+    ICurrentUser currentUser,
+    GrantStore grants,
+    IOptions<OAuthOptions> options)
 {
     public const string ResponseType = "code";
 
@@ -43,6 +48,12 @@ public sealed class AuthorizeService(ProberDbContext context, ICurrentUser curre
         if (string.IsNullOrEmpty(redirectUri) || app.RedirectUris.All(x => x.Uri != redirectUri))
         {
             throw OAuthException.InvalidRequest("redirect_uri is not registered for this client.");
+        }
+
+        if (!options.Value.ThirdPartyAppsEnabled)
+        {
+            throw new OAuthException(System.Net.HttpStatusCode.BadRequest, OAuthError.UnauthorizedClient,
+                "Third-party apps are disabled on this instance.");
         }
 
         if (string.IsNullOrEmpty(state))

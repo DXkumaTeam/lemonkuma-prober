@@ -17,7 +17,7 @@ public sealed class ProfileController : ControllerBase
         {
             sub = info.User.Id,
             username = info.User.DisplayName,
-            client_id = info.App.ClientId,
+            client_id = info.App?.ClientId ?? "personal",
             scope = ScopeWire.Canonicalize(info.Scopes),
         });
     }

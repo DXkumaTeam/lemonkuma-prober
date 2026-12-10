@@ -9,7 +9,14 @@ using System.Text.Json;
 
 namespace Lemonkuma.Prober.Authorization.Server;
 
-public sealed record AccessTokenInfo(User User, App App, PersistenceAuthorization Authorization, IReadOnlyList<Scope> Scopes);
+public enum AccessKind
+{
+    OAuth,
+    PersonalToken,
+}
+
+public sealed record AccessTokenInfo(User User, App? App, PersistenceAuthorization? Authorization,
+    IReadOnlyList<Scope> Scopes, AccessKind Kind);
 
 /// <summary>Issues and validates the short-lived RS256 access tokens.</summary>
 public sealed class AccessTokenService(
@@ -108,7 +115,7 @@ public sealed class AccessTokenService(
         }
 
         IReadOnlyList<Scope> scopes = ScopeWire.ParseRequested(jwt.GetClaim("scope")?.Value);
-        return new AccessTokenInfo(authorization.User, authorization.App, authorization, scopes);
+        return new AccessTokenInfo(authorization.User, authorization.App, authorization, scopes, AccessKind.OAuth);
     }
 
     /// <summary>Parses claims without validating; used by revocation with a signature check done separately.</summary>

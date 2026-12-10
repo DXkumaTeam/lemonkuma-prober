@@ -1,6 +1,5 @@
 using Lemonkuma.Prober.Persistence;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc;using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Lemonkuma.Prober.Authorization.Server;
@@ -10,24 +9,29 @@ public static class AccessItems
     public const string Key = "lemonkuma.access";
 }
 
-/// <summary>Validates the Bearer token, checks the scope and bills the quotas.</summary>
-public sealed class BearerAuthService(AccessTokenService tokens, QuotaService quotas, IIssuerProvider issuer)
+/// <summary>Validates a Bearer OAuth token or personal token, checks the scope and bills quotas.</summary>
+public sealed class BearerAuthService(
+    AccessTokenService tokens,
+    PersonalTokenService personal,
+    PersonalRateLimiter rateLimiter,
+    QuotaService quotas,
+    IIssuerProvider issuer)
 {
+    private static readonly IReadOnlyList<Scope> AllScopes =
+        [Scope.ProfileRead, Scope.RecordsRead, Scope.RecordsWrite, Scope.SyncTrigger];
+
     public async Task<AccessTokenInfo?> AuthenticateAsync(HttpContext context, Scope? required,
         CancellationToken cancellationToken = default)
     {
-        string header = context.Request.Headers.Authorization.ToString();
-        string? bearer = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-            ? header["Bearer ".Length..].Trim()
-            : null;
-
-        AccessTokenInfo? info = bearer is null
-            ? null
-            : await tokens.ValidateAsync(bearer, issuer.Get(context.Request), cancellationToken);
-
+        AccessTokenInfo? info = await IdentifyAsync(context, cancellationToken);
         if (info is null)
         {
-            Fail(context, 401, OAuthError.InvalidToken, "The access token is missing or invalid.");
+            // IdentifyAsync may already have written a rate-limit response.
+            if (!context.Response.HasStarted)
+            {
+                Fail(context, 401, OAuthError.InvalidToken, "The access token is missing or invalid.");
+            }
+
             return null;
         }
 
@@ -41,7 +45,10 @@ public sealed class BearerAuthService(AccessTokenService tokens, QuotaService qu
 
         try
         {
-            await quotas.ConsumeDataAsync(info.App, info.User.Id, cancellationToken);
+            if (info.Kind == AccessKind.OAuth)
+            {
+                await quotas.ConsumeDataAsync(info.App!, info.User.Id, cancellationToken);
+            }
         }
         catch (OAuthException exception)
         {
@@ -52,6 +59,38 @@ public sealed class BearerAuthService(AccessTokenService tokens, QuotaService qu
 
         context.Items[AccessItems.Key] = info;
         return info;
+    }
+
+    /// <summary>Resolves the caller without scope checks or billing; used by userinfo.</summary>
+    public async Task<AccessTokenInfo?> IdentifyAsync(HttpContext context,
+        CancellationToken cancellationToken = default)
+    {
+        string header = context.Request.Headers.Authorization.ToString();
+        string? bearer = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            ? header["Bearer ".Length..].Trim()
+            : null;
+
+        if (bearer is not null && bearer.StartsWith("lpt_", StringComparison.Ordinal))
+        {
+            (User User, DateTimeOffset _)? personalToken = await personal.ValidateAsync(bearer, cancellationToken);
+            if (personalToken is not { } found)
+            {
+                return null;
+            }
+
+            if (!rateLimiter.TryAcquire(found.User.Id))
+            {
+                context.Response.Headers.RetryAfter = "60";
+                Fail(context, 429, OAuthError.SlowDown, "The personal token rate limit is exhausted.");
+                return null;
+            }
+
+            return new(found.User, null, null, AllScopes, AccessKind.PersonalToken);
+        }
+
+        return bearer is null
+            ? null
+            : await tokens.ValidateAsync(bearer, issuer.Get(context.Request), cancellationToken);
     }
 
     private static void Fail(HttpContext context, int status, string error, string description)

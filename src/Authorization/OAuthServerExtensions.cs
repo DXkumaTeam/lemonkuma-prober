@@ -27,6 +27,8 @@ public static class OAuthServerExtensions
         services.AddScoped<AuthorizeService>();
         services.AddScoped<QuotaService>();
         services.AddScoped<BearerAuthService>();
+        services.AddScoped<PersonalTokenService>();
+        services.TryAddSingleton<PersonalRateLimiter>();
 
         return services;
     }

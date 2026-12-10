@@ -1,4 +1,5 @@
 using Lemonkuma.Utils;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -20,9 +21,9 @@ public abstract class LxnsClient
     protected HttpClient _httpClient;
     protected JsonSerializerOptions _jsonOptions;
 
-    protected LxnsClient()
+    protected LxnsClient(HttpMessageHandler? handler = null)
     {
-        _httpClient = new(SharedHandler, false)
+        _httpClient = new(handler ?? SharedHandler, false)
         {
             BaseAddress = new("https://maimai.lxns.net/")
         };
@@ -79,9 +80,23 @@ public abstract class LxnsClient
         {
         }
 
-        throw new HttpRequestException(
-            message ?? $"Request failed with status code {(int)response.StatusCode}.", null, response.StatusCode);
+        throw new LxnsApiException(
+            ClassifyError(response.StatusCode, message),
+            message ?? $"Request failed with status code {(int)response.StatusCode}.",
+            response.StatusCode);
     }
+
+    private static LxnsApiError ClassifyError(HttpStatusCode statusCode, string? message) =>
+        statusCode switch
+        {
+            HttpStatusCode.Unauthorized => LxnsApiError.Unauthorized,
+            HttpStatusCode.TooManyRequests => LxnsApiError.RateLimited,
+            HttpStatusCode.Forbidden
+                when message?.Contains("is disabled", StringComparison.OrdinalIgnoreCase) == true =>
+                LxnsApiError.PermissionDisabled,
+            HttpStatusCode.Forbidden => LxnsApiError.Forbidden,
+            _ => LxnsApiError.Other,
+        };
 
     private record ErrorResponse
     {

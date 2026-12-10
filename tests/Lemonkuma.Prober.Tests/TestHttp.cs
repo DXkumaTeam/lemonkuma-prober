@@ -1,3 +1,5 @@
+using Lemonkuma.Prober.Authorization;
+using Lemonkuma.Prober.Common;
 using System.Net;
 using System.Text;
 
@@ -33,4 +35,31 @@ internal sealed class RecordingHandler : HttpMessageHandler
             request.Headers.Authorization?.ToString()));
         return _responders.Dequeue()(request);
     }
+}
+
+/// <summary>Hands out queued tokens and counts invalidations; only the token path is implemented.</summary>
+internal sealed class FakeAuthorizer(ProberType provider, params string[] tokens) : IProviderAuthorizer
+{
+    private readonly Queue<string> _tokens = new(tokens);
+
+    public int Invalidations { get; private set; }
+
+    public ProberType Provider => provider;
+
+    public Task<ProviderToken> GetAccessTokenAsync(ProviderLink link, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ProviderToken(_tokens.Dequeue(), DateTimeOffset.UtcNow.AddMinutes(5)));
+
+    public void Invalidate(ProviderLink link) => Invalidations++;
+
+    public Task<BindingStart> BeginBindingAsync(string userId, string bindingLabel,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public Task<ProviderBindingState> PollBindingAsync(BindingStart binding,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public Task<ProviderLinkState> ProbeAsync(ProviderLink link,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public Task RevokeAsync(ProviderLink link, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
 }

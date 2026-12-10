@@ -96,7 +96,7 @@ public class ProviderLink
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
-/// <summary>At most one row per user, enforced by a unique index; rotation removes the old row first.</summary>
+/// <summary>At most one active row per user, enforced by a filtered unique index; rotation revokes the old row first.</summary>
 public class PersonalToken
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -104,6 +104,7 @@ public class PersonalToken
     public User? User { get; set; }
     public string TokenHash { get; set; } = "";
     public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
 }
 
 public class QuotaCounter
@@ -112,8 +113,8 @@ public class QuotaCounter
     public Guid AppId { get; set; }
     public App? App { get; set; }
 
-    /// <summary>Per-user counter; app-wide rows use <see cref="Guid.Empty"/> so the unique index holds.</summary>
-    public Guid UserId { get; set; }
+    /// <summary>Per-user counter; app-wide rows leave this null. Nulls don't collide in the unique index, so app-wide writes must upsert.</summary>
+    public Guid? UserId { get; set; }
     public DateOnly Day { get; set; }
     public int Count { get; set; }
 }

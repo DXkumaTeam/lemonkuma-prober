@@ -92,7 +92,7 @@ public class ProberDbContext(DbContextOptions<ProberDbContext> options, SecretPr
         modelBuilder.Entity<PersonalToken>(token =>
         {
             token.Property(x => x.TokenHash).HasMaxLength(64);
-            token.HasIndex(x => x.UserId).IsUnique();
+            token.HasIndex(x => x.UserId).IsUnique().HasFilter("\"RevokedAt\" IS NULL");
             token.HasIndex(x => x.TokenHash).IsUnique();
 
             token.HasOne(x => x.User).WithMany(x => x.PersonalTokens)

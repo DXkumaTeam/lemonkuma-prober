@@ -5,6 +5,9 @@ using Lemonkuma.Prober.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
 namespace Lemonkuma.Prober.Tests;
@@ -58,6 +61,65 @@ public class PersistenceTests : IDisposable
     }
 
     [Fact]
+    public void SqliteMigrationsApplyAndRollBack()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"lemonkuma-{Guid.NewGuid():N}.db");
+        DbContextOptions<ProberDbContext> options = new DbContextOptionsBuilder<ProberDbContext>()
+            .UseSqlite($"DataSource={path}")
+            .ConfigureWarnings(x => x.Ignore(RelationalEventId.PendingModelChangesWarning))
+            .Options;
+        try
+        {
+            using (ProberDbContext context = new(options, _protector))
+            {
+                context.Database.Migrate();
+                Assert.Equal(1, context.Database
+                    .SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sqlite_master WHERE type='table' AND name='Users'")
+                    .Single());
+
+                context.GetService<IMigrator>().Migrate("0");
+                Assert.Empty(context.Database.GetAppliedMigrations());
+                Assert.Equal(0, context.Database
+                    .SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sqlite_master WHERE type='table' AND name='Users'")
+                    .Single());
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void PostgresMigrationsApplyAndRollBack()
+    {
+        string? connectionString = Environment.GetEnvironmentVariable("LEMONKUMA_TEST_POSTGRES");
+        if (string.IsNullOrEmpty(connectionString))
+        {
+            return;
+        }
+
+        DbContextOptions<ProberDbContext> options = new DbContextOptionsBuilder<ProberDbContext>()
+            .UseNpgsql(connectionString)
+            .Options;
+        using ProberDbContext context = new(options, _protector);
+        context.Database.Migrate();
+
+        PersistenceUser user = new() { DisplayName = "smoke" };
+        context.Add(user);
+        context.SaveChanges();
+
+        using (ProberDbContext read = new(options, _protector))
+        {
+            Assert.NotNull(read.Users.SingleOrDefault(x => x.Id == user.Id));
+        }
+
+        context.GetService<IMigrator>().Migrate("0");
+        Assert.Empty(context.Database.GetAppliedMigrations());
+    }
+
+    [Fact]
     public void DuplicateAuthorizationForSameUserAndAppIsRejected()
     {
         using ProberDbContext context = CreateContext();
@@ -91,7 +153,7 @@ public class PersistenceTests : IDisposable
     }
 
     [Fact]
-    public void RotatingPersonalTokenReplacesTheStoredRow()
+    public void RevokingOldPersonalTokenFreesTheSlot()
     {
         using (ProberDbContext context = CreateContext())
         {
@@ -103,15 +165,29 @@ public class PersistenceTests : IDisposable
         using (ProberDbContext context = CreateContext())
         {
             PersonalToken old = context.PersonalTokens.Single();
-            context.PersonalTokens.Remove(old);
+            old.RevokedAt = DateTimeOffset.UtcNow;
             context.Add(new PersonalToken { UserId = old.UserId, TokenHash = "new", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
             context.SaveChanges();
         }
 
         using (ProberDbContext context = CreateContext())
         {
-            Assert.Equal("new", context.PersonalTokens.Single().TokenHash);
+            Assert.Equal(2, context.PersonalTokens.Count());
+            Assert.Equal("new", context.PersonalTokens.Single(x => x.RevokedAt == null).TokenHash);
         }
+    }
+
+    [Fact]
+    public void AppWideQuotaCountersUseNullUserId()
+    {
+        using ProberDbContext context = CreateContext();
+        (PersistenceUser user, App app) = SeedActors(context);
+        DateOnly day = new(2026, 12, 10);
+        context.Add(new QuotaCounter { App = app, UserId = user.Id, Day = day, Count = 1 });
+        context.Add(new QuotaCounter { App = app, UserId = null, Day = day, Count = 1 });
+        context.Add(new QuotaCounter { App = app, UserId = null, Day = day, Count = 1 });
+        context.SaveChanges();
+        Assert.Equal(3, context.QuotaCounters.Count());
     }
 
     [Fact]

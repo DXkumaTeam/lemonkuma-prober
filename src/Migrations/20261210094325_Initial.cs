@@ -87,7 +87,7 @@ namespace Lemonkuma.Prober.Migrations
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     AppId = table.Column<Guid>(type: "uuid", nullable: false),
-                    UserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    UserId = table.Column<Guid>(type: "uuid", nullable: true),
                     Day = table.Column<DateOnly>(type: "date", nullable: false),
                     Count = table.Column<int>(type: "integer", nullable: false)
                 },
@@ -137,7 +137,8 @@ namespace Lemonkuma.Prober.Migrations
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     UserId = table.Column<Guid>(type: "uuid", nullable: false),
                     TokenHash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                    ExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                    ExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    RevokedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -259,7 +260,8 @@ namespace Lemonkuma.Prober.Migrations
                 name: "IX_PersonalTokens_UserId",
                 table: "PersonalTokens",
                 column: "UserId",
-                unique: true);
+                unique: true,
+                filter: "\"RevokedAt\" IS NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_ProviderLinks_Provider_Subject",

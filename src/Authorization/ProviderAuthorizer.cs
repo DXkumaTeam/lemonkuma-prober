@@ -15,12 +15,14 @@ public enum ProviderLinkState
     Ready,
     NeedsBinding,
     NeedsReexchange,
+    NeedsPermission,
     Revoked,
 }
 
 /// <summary>
 /// Handed to the consumer so it can show the user where to approve. DivingFish uses a device code;
-/// providers with a plain redirect flow may only fill the URI fields.
+/// providers with a plain redirect flow may only fill the URI fields. Redirect flows return the
+/// state/verifier/nonce the caller must keep until the callback.
 /// </summary>
 public sealed record BindingStart(
     string? DeviceCode,
@@ -29,7 +31,10 @@ public sealed record BindingStart(
     string? UserCode,
     DateTimeOffset ExpiresAt,
     TimeSpan Interval,
-    string? Subject = null);
+    string? Subject = null,
+    string? State = null,
+    string? CodeVerifier = null,
+    string? Nonce = null);
 
 public sealed record ProviderToken(string AccessToken, DateTimeOffset ExpiresAt, string? RefreshToken = null);
 

@@ -173,6 +173,67 @@ namespace Lemonkuma.Prober.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "PlayerProfiles",
+                columns: table => new
+                {
+                    UserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    Provider = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                    Name = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    DXRating = table.Column<int>(type: "integer", nullable: false),
+                    GradeRank = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
+                    ClassRank = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                    TitleColor = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                    Title = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
+                    IconId = table.Column<int>(type: "integer", nullable: false),
+                    PlateId = table.Column<int>(type: "integer", nullable: false),
+                    FrameId = table.Column<int>(type: "integer", nullable: false),
+                    CapturedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    AttemptedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    LastError = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: true),
+                    LastErrorAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_PlayerProfiles", x => x.UserId);
+                    table.ForeignKey(
+                        name: "FK_PlayerProfiles_Users_UserId",
+                        column: x => x.UserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "PlayerRecords",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    UserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    SongId = table.Column<int>(type: "integer", nullable: false),
+                    SongType = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                    Difficulty = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                    ComboFlag = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
+                    SyncFlag = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
+                    Rank = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                    Achievements = table.Column<decimal>(type: "numeric(9,4)", precision: 9, scale: 4, nullable: false),
+                    DXScore = table.Column<int>(type: "integer", nullable: false),
+                    DXScoreRank = table.Column<int>(type: "integer", nullable: false),
+                    DXRating = table.Column<int>(type: "integer", nullable: false),
+                    PayloadJson = table.Column<string>(type: "text", nullable: false),
+                    CapturedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_PlayerRecords", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_PlayerRecords_Users_UserId",
+                        column: x => x.UserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "ProviderLinks",
                 columns: table => new
                 {
@@ -420,6 +481,12 @@ namespace Lemonkuma.Prober.Migrations
                 filter: "\"RevokedAt\" IS NULL");
 
             migrationBuilder.CreateIndex(
+                name: "IX_PlayerRecords_UserId_SongId_SongType_Difficulty",
+                table: "PlayerRecords",
+                columns: new[] { "UserId", "SongId", "SongType", "Difficulty" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ProviderLinks_Provider_Subject",
                 table: "ProviderLinks",
                 columns: new[] { "Provider", "Subject" },
@@ -475,6 +542,12 @@ namespace Lemonkuma.Prober.Migrations
 
             migrationBuilder.DropTable(
                 name: "PersonalTokens");
+
+            migrationBuilder.DropTable(
+                name: "PlayerProfiles");
+
+            migrationBuilder.DropTable(
+                name: "PlayerRecords");
 
             migrationBuilder.DropTable(
                 name: "ProviderLinks");

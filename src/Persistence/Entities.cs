@@ -11,6 +11,64 @@ public class User
     public ICollection<Authorization> Authorizations { get; set; } = [];
     public ICollection<ProviderLink> Links { get; set; } = [];
     public ICollection<PersonalToken> PersonalTokens { get; set; } = [];
+    public PlayerProfile? Profile { get; set; }
+    public ICollection<PlayerRecord> Records { get; set; } = [];
+}
+
+/// <summary>
+/// Latest upstream snapshot of a player's profile. One row per user; a successful sync replaces it
+/// and <see cref="Provider"/> records which upstream produced it. A failed attempt keeps the old
+/// values and only stamps <see cref="LastError"/> so callers can degrade instead of losing data.
+/// </summary>
+public class PlayerProfile
+{
+    public Guid UserId { get; set; }
+    public User? User { get; set; }
+
+    public ProberType Provider { get; set; }
+    public string Name { get; set; } = "";
+    public int DXRating { get; set; }
+    public GradeRank GradeRank { get; set; }
+    public ClassRank ClassRank { get; set; }
+    public TitleColor TitleColor { get; set; }
+    public string Title { get; set; } = "";
+    public int IconId { get; set; }
+    public int PlateId { get; set; }
+    public int FrameId { get; set; }
+
+    /// <summary>Null until the first successful pull.</summary>
+    public DateTimeOffset? CapturedAt { get; set; }
+
+    public DateTimeOffset? AttemptedAt { get; set; }
+    public string? LastError { get; set; }
+    public DateTimeOffset? LastErrorAt { get; set; }
+}
+
+/// <summary>
+/// One chart's best score from the latest full snapshot. <see cref="PayloadJson"/> holds the full
+/// <see cref="Common.Record"/> so later endpoints can rebuild song/chart metadata without another
+/// upstream call; the scalar columns exist for filtering and sorting.
+/// </summary>
+public class PlayerRecord
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public User? User { get; set; }
+
+    public int SongId { get; set; }
+    public ChartType SongType { get; set; }
+    public Difficulty Difficulty { get; set; }
+
+    public ComboFlag ComboFlag { get; set; }
+    public SyncFlag SyncFlag { get; set; }
+    public AchievementsRank Rank { get; set; }
+    public decimal Achievements { get; set; }
+    public int DXScore { get; set; }
+    public int DXScoreRank { get; set; }
+    public int DXRating { get; set; }
+
+    public string PayloadJson { get; set; } = "";
+    public DateTimeOffset CapturedAt { get; set; }
 }
 
 public class App

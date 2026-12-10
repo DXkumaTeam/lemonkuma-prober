@@ -129,7 +129,7 @@ public sealed class McpServerTests(OAuthFactory factory) : IClassFixture<OAuthFa
 
         JsonElement synced = await CallToolAsync(client, "trigger_sync", new { provider = "lxns" });
         Assert.False(synced.TryGetProperty("error", out _));
-        Assert.Contains("queued", Text(synced));
+        Assert.Contains("outcome", Text(synced));
 
         JsonElement imported = await CallToolAsync(client, "import_records", new { records = 3 });
         Assert.Contains("accepted", Text(imported));
@@ -170,7 +170,7 @@ public sealed class McpServerTests(OAuthFactory factory) : IClassFixture<OAuthFa
 
         // A write tool on the stranger still has no link of the owner.
         JsonElement strangerSync = await CallToolAsync(client, "trigger_sync", new { });
-        Assert.Contains("\"queued\":[]", Text(strangerSync));
+        Assert.Equal("[]", Text(strangerSync));
     }
 
     [Fact]

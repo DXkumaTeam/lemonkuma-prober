@@ -354,6 +354,136 @@ namespace Lemonkuma.Prober.Migrations
                     b.ToTable("PersonalTokens");
                 });
 
+            modelBuilder.Entity("Lemonkuma.Prober.Persistence.PlayerProfile", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("AttemptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("CapturedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ClassRank")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("DXRating")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("FrameId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("GradeRank")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("IconId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset?>("LastErrorAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("PlateId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("TitleColor")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("PlayerProfiles");
+                });
+
+            modelBuilder.Entity("Lemonkuma.Prober.Persistence.PlayerRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Achievements")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("numeric(9,4)");
+
+                    b.Property<DateTimeOffset>("CapturedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ComboFlag")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("DXRating")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DXScore")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DXScoreRank")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Difficulty")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Rank")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("SongId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SongType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("SyncFlag")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "SongId", "SongType", "Difficulty")
+                        .IsUnique();
+
+                    b.ToTable("PlayerRecords");
+                });
+
             modelBuilder.Entity("Lemonkuma.Prober.Persistence.ProviderLink", b =>
                 {
                     b.Property<Guid>("Id")
@@ -633,6 +763,28 @@ namespace Lemonkuma.Prober.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Lemonkuma.Prober.Persistence.PlayerProfile", b =>
+                {
+                    b.HasOne("Lemonkuma.Prober.Persistence.User", "User")
+                        .WithOne("Profile")
+                        .HasForeignKey("Lemonkuma.Prober.Persistence.PlayerProfile", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Lemonkuma.Prober.Persistence.PlayerRecord", b =>
+                {
+                    b.HasOne("Lemonkuma.Prober.Persistence.User", "User")
+                        .WithMany("Records")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Lemonkuma.Prober.Persistence.ProviderLink", b =>
                 {
                     b.HasOne("Lemonkuma.Prober.Persistence.User", "User")
@@ -691,6 +843,10 @@ namespace Lemonkuma.Prober.Migrations
                     b.Navigation("Links");
 
                     b.Navigation("PersonalTokens");
+
+                    b.Navigation("Profile");
+
+                    b.Navigation("Records");
                 });
 #pragma warning restore 612, 618
         }

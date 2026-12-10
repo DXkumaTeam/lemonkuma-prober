@@ -16,6 +16,8 @@ public class ProberDbContext(DbContextOptions<ProberDbContext> options, SecretPr
     public DbSet<SigningKey> SigningKeys => Set<SigningKey>();
     public DbSet<AuthorizationCode> AuthorizationCodes => Set<AuthorizationCode>();
     public DbSet<DeviceCode> DeviceCodes => Set<DeviceCode>();
+    public DbSet<PlayerProfile> PlayerProfiles => Set<PlayerProfile>();
+    public DbSet<PlayerRecord> PlayerRecords => Set<PlayerRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -149,6 +151,33 @@ public class ProberDbContext(DbContextOptions<ProberDbContext> options, SecretPr
             code.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             code.HasOne(x => x.Authorization).WithMany().HasForeignKey(x => x.AuthorizationId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PlayerProfile>(profile =>
+        {
+            profile.HasKey(x => x.UserId);
+            profile.Property(x => x.Provider).HasConversion<string>().HasMaxLength(16);
+            profile.Property(x => x.GradeRank).HasConversion<string>().HasMaxLength(32);
+            profile.Property(x => x.ClassRank).HasConversion<string>().HasMaxLength(16);
+            profile.Property(x => x.TitleColor).HasConversion<string>().HasMaxLength(16);
+            profile.Property(x => x.Name).HasMaxLength(64);
+            profile.Property(x => x.Title).HasMaxLength(128);
+            profile.Property(x => x.LastError).HasMaxLength(128);
+            profile.HasOne(x => x.User).WithOne(x => x.Profile)
+                .HasForeignKey<PlayerProfile>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PlayerRecord>(record =>
+        {
+            record.Property(x => x.SongType).HasConversion<string>().HasMaxLength(16);
+            record.Property(x => x.Difficulty).HasConversion<string>().HasMaxLength(16);
+            record.Property(x => x.ComboFlag).HasConversion<string>().HasMaxLength(32);
+            record.Property(x => x.SyncFlag).HasConversion<string>().HasMaxLength(32);
+            record.Property(x => x.Rank).HasConversion<string>().HasMaxLength(16);
+            record.Property(x => x.Achievements).HasPrecision(9, 4);
+            record.HasIndex(x => new { x.UserId, x.SongId, x.SongType, x.Difficulty }).IsUnique();
+            record.HasOne(x => x.User).WithMany(x => x.Records)
+                .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

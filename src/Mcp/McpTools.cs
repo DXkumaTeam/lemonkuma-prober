@@ -2,11 +2,11 @@ using Lemonkuma.Prober.Authorization.Hosting;
 using Lemonkuma.Prober.Authorization.Server;
 using Lemonkuma.Prober.Common;
 using Lemonkuma.Prober.Persistence;
+using Lemonkuma.Prober.Sync;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using System.ComponentModel;
-using ELink = Lemonkuma.Prober.Persistence.ProviderLink;
 
 namespace Lemonkuma.Prober.Mcp;
 
@@ -62,25 +62,24 @@ public sealed class McpTools(IHttpContextAccessor http, IServiceScopeFactory sco
     }
 
     [McpServerTool(Name = "trigger_sync")]
-    [Description("Queues a sync for one provider (or all active bindings) for the token's user.")]
+    [Description("Pulls the latest profile and records for one provider (or all active bindings) of the token's user.")]
     public async Task<string> TriggerSync(string? provider = null, CancellationToken cancellationToken = default)
     {
         AccessTokenInfo info = Caller(http);
         Require(info, Scope.SyncTrigger);
 
         using IServiceScope scope = scopes.CreateScope();
-        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        IQueryable<ELink> query = context.ProviderLinks
-            .Where(x => x.UserId == info.User.Id && x.State == Persistence.ProviderLinkState.Active);
-        if (!string.IsNullOrEmpty(provider))
+        RecordSyncService sync = scope.ServiceProvider.GetRequiredService<RecordSyncService>();
+        List<SyncResult> results = await sync.TriggerAsync(info.User.Id,
+            string.IsNullOrEmpty(provider) ? null : Parse(provider), cancellationToken);
+        return System.Text.Json.JsonSerializer.Serialize(results.Select(result => new
         {
-            ProberType kind = Parse(provider);
-            query = query.Where(x => x.Provider == kind);
-        }
-
-        List<string> providers = await query.Select(x => x.Provider.ToString())
-            .Distinct().ToListAsync(cancellationToken);
-        return System.Text.Json.JsonSerializer.Serialize(new { user = info.User.Id, queued = providers });
+            provider = result.Provider.ToString(),
+            outcome = result.Outcome.ToString(),
+            records = result.RecordCount,
+            captured_at = result.CapturedAt,
+            error = result.Error,
+        }));
     }
 
     [McpServerTool(Name = "import_records")]

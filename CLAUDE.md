@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-Issues live as Forgejo issues on `code.srcz.one/ProjectKuma/lemonkuma-prober`, managed via the `fj` CLI. See `docs/agents/issue-tracker.md`.
+Issues live as GitHub issues on `DXkumaTeam/lemonkuma-prober` (private), managed via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

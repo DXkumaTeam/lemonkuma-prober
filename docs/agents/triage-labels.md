@@ -21,3 +21,16 @@ Edit the right-hand column to match whatever vocabulary you actually use.
 | `状态：待拆片`         | Issue is too large or underspecified — needs to be broken down into smaller child tickets before work can start. Precedes turning the issue into a `/wayfinder` map (see `issue-tracker.md`'s Wayfinding operations). |
 
 These don't map to a skill-defined role, so skills that speak in the five canonical roles should ignore this label. It's here purely so its meaning is documented.
+
+## Creating these labels
+
+Run from the repo root with `gh` authenticated:
+
+```bash
+gh label create "状态：待评估"   --color fbca04 --description "维护者需要评估"
+gh label create "状态：等待信息" --color d93f0b --description "等待报告者补充信息"
+gh label create "状态：智能体就绪" --color 0e8a16 --description "已可交给智能体离线实现"
+gh label create "状态：人类就绪" --color 1d76db --description "需要人类实现"
+gh label create "状态：忽视"     --color cccccc --description "不处理"
+gh label create "状态：待拆片"   --color 5319e7 --description "过大或欠定义，需先拆成子票"
+```

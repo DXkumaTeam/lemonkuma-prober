@@ -1,5 +1,6 @@
 using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Prober.Authorization.Hosting;
+using Lemonkuma.Prober.Mcp;
 using Lemonkuma.Prober.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,6 +16,10 @@ builder.Services.AddDbContext<ProberDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
 builder.Services.AddOAuthServer(builder.Configuration);
 builder.Services.AddProviderIntegration(builder.Configuration);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddMcpServer()
+    .WithHttpTransport(options => options.Stateless = true)
+    .WithTools<McpTools>();
 
 var app = builder.Build();
 
@@ -31,7 +36,11 @@ else
 
 app.UseAuthorization();
 
+app.UseWhen(context => context.Request.Path.StartsWithSegments("/mcp"),
+    branch => branch.UseMiddleware<McpAuthMiddleware>());
+
 app.MapControllers();
+app.MapMcp("/mcp");
 
 app.Run();
 

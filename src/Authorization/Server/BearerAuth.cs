@@ -101,6 +101,25 @@ public sealed class BearerAuthService(
         }
 
         context.Response.StatusCode = status;
+
+        if (context.Request.Path.StartsWithSegments("/mcp"))
+        {
+            int code = status switch
+            {
+                401 => -32001,
+                403 => -32002,
+                429 => -32003,
+                _ => -32603,
+            };
+            context.Response.WriteAsJsonAsync(new
+            {
+                jsonrpc = "2.0",
+                id = (object?)null,
+                error = new { code, message = description },
+            }).GetAwaiter().GetResult();
+            return;
+        }
+
         context.Response.WriteAsJsonAsync(new { error, error_description = description })
             .GetAwaiter().GetResult();
     }

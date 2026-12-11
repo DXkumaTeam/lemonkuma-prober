@@ -3,6 +3,7 @@ using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Prober.Authorization.Hosting;
 using Lemonkuma.Prober.Mcp;
 using Lemonkuma.Prober.Persistence;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -15,10 +16,18 @@ builder.Services.AddCors(options =>
         .WithExposedHeaders("X-Request-Id", "Retry-After")));
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+builder.Services.AddHealthChecks().AddDbContextCheck<ProberDbContext>();
 
 builder.Services.AddDbContext<ProberDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
 builder.Services.AddOAuthServer(builder.Configuration);
+// Without a persisted ring every restart re-encrypts nothing new: stored provider tokens and
+// pending bindings become unreadable. Containers must mount the configured path.
+if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
+{
+    builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+}
+
 builder.Services.AddProviderIntegration(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMcpServer()
@@ -26,6 +35,12 @@ builder.Services.AddMcpServer()
     .WithTools<McpTools>();
 
 var app = builder.Build();
+
+if (builder.Configuration.GetValue("Database:MigrateOnStart", false))
+{
+    using IServiceScope scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<ProberDbContext>().Database.MigrateAsync();
+}
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -50,6 +65,7 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/mcp"),
 
 app.MapControllers();
 app.MapMcp("/mcp");
+app.MapHealthChecks("/health");
 
 app.Run();
 

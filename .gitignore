@@ -1,4 +1,6 @@
 # globs
+keys/
+.env
 Makefile.in
 *.userprefs
 *.usertasks

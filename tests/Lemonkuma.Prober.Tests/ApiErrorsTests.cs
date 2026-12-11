@@ -403,6 +403,16 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
     }
 
     [Fact]
+    public async Task HealthReportsDatabaseReadiness()
+    {
+        factory.ResetDatabase();
+
+        HttpResponseMessage response = await factory.NewClient().GetAsync("/health");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
     public async Task OpenApiDocumentStillRenders()
     {
         factory.ResetDatabase();

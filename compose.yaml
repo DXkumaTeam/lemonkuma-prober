@@ -1,0 +1,37 @@
+# 本地/自部署编排。先复制 .env.example 为 .env 并填好必填项：
+#   docker compose up --build
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: lemonkuma
+      POSTGRES_USER: lemonkuma
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lemonkuma -d lemonkuma"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      ConnectionStrings__Postgres: Host=postgres;Database=lemonkuma;Username=lemonkuma;Password=${POSTGRES_PASSWORD:?}
+      Database__MigrateOnStart: "true"
+      DataProtection__KeysPath: /app/keys
+    volumes:
+      # 数据保护密钥环：不挂载的话每次重建容器都会让库里的密文失效。
+      - keys:/app/keys
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  keys:

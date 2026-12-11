@@ -1,12 +1,56 @@
 using Fractions;
 using Lemonkuma.Prober.DivingFish.Models;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 
 namespace Lemonkuma.Prober.DivingFish;
 
 public class DfResourceClient : DfClient
 {
-    public async Task<List<Song>> GetSongsAsync(CancellationToken cancellationToken = default) =>
-        await GetAsync<List<Song>>("/api/maimaidxprober/music_data", cancellationToken);
+    private sealed class SongsSnapshot
+    {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+        public string? ETag { get; set; }
+        public List<Song>? Songs { get; set; }
+    }
+
+    private static readonly ConditionalWeakTable<HttpMessageHandler, SongsSnapshot> Snapshots = new();
+
+    public DfResourceClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
+        : base(handler, timeout)
+    {
+    }
+
+    /// <summary>The full catalog, conditional on the last ETag; a 304 returns the cached list.</summary>
+    public async Task<List<Song>> GetSongsAsync(CancellationToken cancellationToken = default)
+    {
+        SongsSnapshot snapshot = Snapshots.GetOrCreateValue(Handler);
+        await snapshot.Gate.WaitAsync(cancellationToken);
+        try
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, "/api/maimaidxprober/music_data");
+            if (snapshot is { Songs: not null, ETag: { } etag })
+            {
+                request.Headers.IfNoneMatch.Add(new EntityTagHeaderValue(etag));
+            }
+
+            using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotModified && snapshot.Songs is { } cached)
+            {
+                return cached;
+            }
+
+            List<Song> songs = await ReadResultAsync<List<Song>>(response, cancellationToken);
+            snapshot.ETag = response.Headers.ETag?.ToString();
+            snapshot.Songs = songs;
+            return songs;
+        }
+        finally
+        {
+            snapshot.Gate.Release();
+        }
+    }
 
     public async Task<Player> GetPlayerAsync(uint qq, CancellationToken cancellationToken = default) =>
         await PostAsync<object, Player>("/api/maimaidxprober/query/player", new { qq = qq.ToString(), b50 = true },

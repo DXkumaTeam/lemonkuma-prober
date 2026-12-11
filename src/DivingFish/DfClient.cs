@@ -25,9 +25,13 @@ public abstract class DfClient
     protected HttpClient _httpClient;
     protected JsonSerializerOptions _jsonOptions;
 
+    /// <summary>The handler behind the client; resource caches key themselves by it.</summary>
+    protected HttpMessageHandler Handler { get; }
+
     protected DfClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
     {
-        _httpClient = new(handler ?? SharedHandler, false)
+        Handler = handler ?? SharedHandler;
+        _httpClient = new(Handler, false)
         {
             BaseAddress = new("https://www.diving-fish.com/")
         };
@@ -72,7 +76,8 @@ public abstract class DfClient
         return await ReadResultAsync<TResult>(response, cancellationToken);
     }
 
-    private async Task<T> ReadResultAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)
+    private protected async Task<T> ReadResultAsync<T>(HttpResponseMessage response,
+        CancellationToken cancellationToken)
     {
         await EnsureSuccessAsync(response, cancellationToken);
         return await response.Content.ReadFromJsonAsync<T>(_jsonOptions, cancellationToken) ??

@@ -6,7 +6,7 @@ using System.Text;
 namespace Lemonkuma.Prober.Tests;
 
 internal sealed record RecordedRequest(HttpMethod Method, string Path, string Query, string? Body, string? MediaType,
-    string? Authorization, string? UserToken);
+    string? Authorization, string? UserToken, string? IfNoneMatch);
 
 /// <summary>
 /// Answers requests from a queue of responders and records what was sent, so tests can assert on
@@ -19,11 +19,20 @@ internal sealed class RecordingHandler : HttpMessageHandler
 
     public List<RecordedRequest> Requests { get; } = [];
 
-    public void Respond(HttpStatusCode statusCode = HttpStatusCode.OK, string json = "{}") =>
-        _responders.Enqueue((_, _) => Task.FromResult(new HttpResponseMessage(statusCode)
+    public void Respond(HttpStatusCode statusCode = HttpStatusCode.OK, string json = "{}", string? etag = null) =>
+        _responders.Enqueue((_, _) =>
         {
-            Content = new StringContent(json, Encoding.UTF8, "application/json"),
-        }));
+            HttpResponseMessage response = new(statusCode)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+            if (etag is not null)
+            {
+                response.Headers.ETag = new(etag);
+            }
+
+            return Task.FromResult(response);
+        });
 
     /// <summary>Waits longer than a (test-shortened) client timeout before answering.</summary>
     public void DelayThenRespond(TimeSpan delay, HttpStatusCode statusCode = HttpStatusCode.OK,
@@ -48,7 +57,8 @@ internal sealed class RecordingHandler : HttpMessageHandler
             request.Headers.Authorization?.ToString(),
             request.Headers.TryGetValues("X-User-Token", out IEnumerable<string>? token)
                 ? token.Single()
-                : null));
+                : null,
+            request.Headers.IfNoneMatch.Count > 0 ? request.Headers.IfNoneMatch.ToString() : null));
         return await _responders.Dequeue()(request, cancellationToken);
     }
 }

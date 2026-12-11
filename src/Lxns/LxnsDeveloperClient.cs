@@ -1,10 +1,11 @@
+using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Prober.Lxns.Enums;
 using Lemonkuma.Prober.Lxns.Models;
 
 namespace Lemonkuma.Prober.Lxns;
 
-public class LxnsDeveloperClient(string token, HttpMessageHandler? handler = null, TimeSpan? timeout = null)
-    : LxnsDataClient("Authorization", token, handler, timeout)
+public class LxnsDeveloperClient(string token, UpstreamTransport transport = default)
+    : LxnsDataClient("Authorization", token, transport)
 {
     public async Task CreateOrUpdateAsync(Player player, CancellationToken cancellationToken = default) =>
         await PostAsync("/api/v0/maimai/player", player, cancellationToken);

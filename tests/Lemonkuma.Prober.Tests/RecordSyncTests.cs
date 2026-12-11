@@ -100,15 +100,15 @@ public sealed class SwitchSourceFactory(ProviderAuthorizerResolver authorizers, 
         if (link.Provider == ProberType.Lxns && link.CredentialKind == CredentialKind.PersonalKey)
         {
             string key = protector.Unprotect(link.ProtectedRefreshToken!);
-            return new LxnsPersonalSnapshotSource(key, new StubNormalizer(), Handler, timeout);
+            return new LxnsPersonalSnapshotSource(key, new StubNormalizer(), new(Handler, timeout));
         }
 
         return (link.Provider, Wire) switch
         {
             (ProberType.DivingFish, true) => new DivingFishSnapshotSource(
-                new DivingFishDataSession(DivingFish, identity, Handler, timeout), new StubNormalizer()),
+                new DivingFishDataSession(DivingFish, identity, new(Handler, timeout)), new StubNormalizer()),
             (ProberType.Lxns, true) => new LxnsSnapshotSource(
-                new LxnsDataSession(Lxns, identity, Handler, timeout), new StubNormalizer()),
+                new LxnsDataSession(Lxns, identity, new(Handler, timeout)), new StubNormalizer()),
             (ProberType.DivingFish, false) => upstream.DivingFish,
             _ => upstream.Lxns,
         };

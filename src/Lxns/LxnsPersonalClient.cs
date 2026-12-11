@@ -1,9 +1,10 @@
+using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Prober.Lxns.Models;
 
 namespace Lemonkuma.Prober.Lxns;
 
-public class LxnsPersonalClient(string userToken, HttpMessageHandler? handler = null,
-    TimeSpan? timeout = null) : LxnsDataClient("X-User-Token", userToken, handler, timeout)
+public class LxnsPersonalClient(string userToken, UpstreamTransport transport = default)
+    : LxnsDataClient("X-User-Token", userToken, transport)
 {
     public async Task<Player> GetPlayerAsync(LxnsDeveloperClient client, CancellationToken cancellationToken = default)
     {

@@ -26,7 +26,7 @@ public sealed class SelfCheckFactory : ApiFactory
         {
             services.RemoveAll<DfClientFactory>();
             services.AddScoped(sp => new DfClientFactory(
-                sp.GetRequiredService<IOptions<ProvidersOptions>>(), Handler, Timeout));
+                sp.GetRequiredService<IOptions<ProvidersOptions>>(), new(Handler, Timeout)));
         });
     }
 }

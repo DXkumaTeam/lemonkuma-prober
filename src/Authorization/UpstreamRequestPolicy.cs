@@ -18,8 +18,13 @@ public static class UpstreamRequestPolicy
     public static bool ShouldRetry(Exception exception, CancellationToken cancellationToken) =>
         !cancellationToken.IsCancellationRequested && IsTransient(exception);
 
-    /// <summary>Runs an upstream call, retrying once on a transient failure.</summary>
-    public static async Task<T> ExecuteAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken)
+    /// <summary>
+    /// Runs an upstream call, retrying once. <paramref name="retryWhen"/> decides whether the first
+    /// failure is retried (default: <see cref="ShouldRetry"/>) and may act before the retry — the
+    /// data sessions drop their cached token there on a 401.
+    /// </summary>
+    public static async Task<T> ExecuteAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken,
+        Func<Exception, bool>? retryWhen = null)
     {
         for (int attempt = 0; ; attempt++)
         {
@@ -27,7 +32,10 @@ public static class UpstreamRequestPolicy
             {
                 return await action();
             }
-            catch (Exception exception) when (attempt == 0 && ShouldRetry(exception, cancellationToken))
+            catch (Exception exception) when (attempt == 0 &&
+                                              (retryWhen is null
+                                                  ? ShouldRetry(exception, cancellationToken)
+                                                  : retryWhen(exception)))
             {
                 // The single retry; a second failure propagates as-is.
             }

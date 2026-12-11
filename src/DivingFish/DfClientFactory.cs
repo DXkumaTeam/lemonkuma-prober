@@ -4,13 +4,12 @@ using Microsoft.Extensions.Options;
 
 namespace Lemonkuma.Prober.DivingFish;
 
-/// <summary>Builds DivingFish clients with the shared 3s timeout; tests inject a handler.</summary>
-public sealed class DfClientFactory(IOptions<ProvidersOptions> options, HttpMessageHandler? handler = null,
-    TimeSpan? timeout = null)
+/// <summary>Builds DivingFish clients with the shared 3s timeout; tests inject a transport.</summary>
+public sealed class DfClientFactory(IOptions<ProvidersOptions> options, UpstreamTransport transport = default)
 {
-    private TimeSpan Timeout => timeout ?? UpstreamRequestPolicy.Timeout(options.Value.RequestTimeoutSeconds);
+    private TimeSpan Timeout => transport.Timeout ?? UpstreamRequestPolicy.Timeout(options.Value.RequestTimeoutSeconds);
 
-    public DfResourceClient Resource() => new(handler, Timeout);
+    public DfResourceClient Resource() => new(transport.WithDefaultTimeout(Timeout));
 
-    public DfPersonalClient Personal(string importToken) => new(importToken, handler, Timeout);
+    public DfPersonalClient Personal(string importToken) => new(importToken, transport.WithDefaultTimeout(Timeout));
 }

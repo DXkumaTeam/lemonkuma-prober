@@ -11,13 +11,13 @@ public interface ILxnsKeyProbe
     Task<Player> VerifyAsync(string personalKey, CancellationToken cancellationToken = default);
 }
 
-public sealed class LxnsKeyProbe(IOptions<ProvidersOptions> options, HttpMessageHandler? handler = null)
+public sealed class LxnsKeyProbe(IOptions<ProvidersOptions> options, UpstreamTransport transport = default)
     : ILxnsKeyProbe
 {
     public async Task<Player> VerifyAsync(string personalKey, CancellationToken cancellationToken = default)
     {
-        LxnsPersonalClient client = new(personalKey, handler,
-            UpstreamRequestPolicy.Timeout(options.Value.RequestTimeoutSeconds));
+        LxnsPersonalClient client = new(personalKey,
+            transport.WithDefaultTimeout(UpstreamRequestPolicy.Timeout(options.Value.RequestTimeoutSeconds)));
         return await UpstreamRequestPolicy.ExecuteAsync(
             () => client.GetPlayerAsync(null!, cancellationToken), cancellationToken);
     }

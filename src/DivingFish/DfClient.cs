@@ -1,3 +1,4 @@
+using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Prober.DivingFish.Enums;
 using Lemonkuma.Utils;
 using System.Net;
@@ -28,14 +29,14 @@ public abstract class DfClient
     /// <summary>The handler behind the client; resource caches key themselves by it.</summary>
     protected HttpMessageHandler Handler { get; }
 
-    protected DfClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
+    protected DfClient(UpstreamTransport transport = default)
     {
-        Handler = handler ?? SharedHandler;
+        Handler = transport.Handler ?? SharedHandler;
         _httpClient = new(Handler, false)
         {
             BaseAddress = new("https://www.diving-fish.com/")
         };
-        if (timeout is { } limit)
+        if (transport.Timeout is { } limit)
         {
             _httpClient.Timeout = limit;
         }

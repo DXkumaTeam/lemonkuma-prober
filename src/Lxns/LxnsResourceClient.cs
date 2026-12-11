@@ -6,8 +6,8 @@ namespace Lemonkuma.Prober.Lxns;
 
 public class LxnsResourceClient : LxnsClient
 {
-    public LxnsResourceClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
-        : base(handler, timeout ?? UpstreamRequestPolicy.Timeout(3))
+    public LxnsResourceClient(UpstreamTransport transport = default)
+        : base(transport.WithDefaultTimeout(UpstreamRequestPolicy.Timeout(3)))
     {
     }
 

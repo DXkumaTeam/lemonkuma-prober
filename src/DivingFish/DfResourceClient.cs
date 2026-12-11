@@ -20,8 +20,8 @@ public class DfResourceClient : DfClient
 
     private static readonly ConditionalWeakTable<HttpMessageHandler, SongsSnapshot> Snapshots = new();
 
-    public DfResourceClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
-        : base(handler, timeout ?? UpstreamRequestPolicy.Timeout(3))
+    public DfResourceClient(UpstreamTransport transport = default)
+        : base(transport.WithDefaultTimeout(UpstreamRequestPolicy.Timeout(3)))
     {
     }
 

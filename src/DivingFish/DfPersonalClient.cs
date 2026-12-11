@@ -1,10 +1,11 @@
+using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Prober.DivingFish.Models;
 using System.Text.Json.Serialization;
 
 namespace Lemonkuma.Prober.DivingFish;
 
-public class DfPersonalClient(string personalToken, HttpMessageHandler? handler = null, TimeSpan? timeout = null)
-    : DfDataClient("Import-Token", personalToken, handler, timeout)
+public class DfPersonalClient(string personalToken, UpstreamTransport transport = default)
+    : DfDataClient("Import-Token", personalToken, transport)
 {
     public async Task<PlayerData> GetPlayerDataAsync(CancellationToken cancellationToken = default) =>
         await GetAsync<PlayerData>("/api/maimaidxprober/player/records", cancellationToken);

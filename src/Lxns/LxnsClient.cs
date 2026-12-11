@@ -1,3 +1,4 @@
+using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Utils;
 using System.Net;
 using System.Text;
@@ -21,13 +22,13 @@ public abstract class LxnsClient
     protected HttpClient _httpClient;
     protected JsonSerializerOptions _jsonOptions;
 
-    protected LxnsClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
+    protected LxnsClient(UpstreamTransport transport = default)
     {
-        _httpClient = new(handler ?? SharedHandler, false)
+        _httpClient = new(transport.Handler ?? SharedHandler, false)
         {
             BaseAddress = new("https://maimai.lxns.net/")
         };
-        if (timeout is { } limit)
+        if (transport.Timeout is { } limit)
         {
             _httpClient.Timeout = limit;
         }

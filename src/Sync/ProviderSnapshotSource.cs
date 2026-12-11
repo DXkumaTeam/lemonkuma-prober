@@ -84,27 +84,19 @@ public sealed class LxnsSnapshotSource(LxnsDataSession session, IRecordNormalize
 
 /// <summary>An imported Lxns personal key; no refresh happens, so a 401 is final.</summary>
 public sealed class LxnsPersonalSnapshotSource(string personalKey, IRecordNormalizer normalizer,
-    HttpMessageHandler? handler = null, TimeSpan? timeout = null) : IProviderSnapshotSource
+    UpstreamTransport transport = default) : IProviderSnapshotSource
 {
     public ProberType Provider => ProberType.Lxns;
 
     public async Task<PlayerSnapshot> FetchAsync(CancellationToken cancellationToken = default)
     {
-        LxnsPersonalClient client = new(personalKey, handler, timeout);
-        for (int attempt = 0; ; attempt++)
+        LxnsPersonalClient client = new(personalKey, transport);
+        return await UpstreamRequestPolicy.ExecuteAsync(async () =>
         {
-            try
-            {
-                LxnsPlayer player = await client.GetPlayerAsync(null!, cancellationToken);
-                List<LxnsRecord> records = await client.GetRecordsAsync(cancellationToken);
-                return new(normalizer.Normalize(player), [.. records.Select(normalizer.Normalize)]);
-            }
-            catch (Exception exception) when (attempt == 0 &&
-                                              UpstreamRequestPolicy.ShouldRetry(exception, cancellationToken))
-            {
-                // Personal 401s are final; 5xx/timeouts get the shared single retry.
-            }
-        }
+            LxnsPlayer player = await client.GetPlayerAsync(null!, cancellationToken);
+            List<LxnsRecord> records = await client.GetRecordsAsync(cancellationToken);
+            return new PlayerSnapshot(normalizer.Normalize(player), [.. records.Select(normalizer.Normalize)]);
+        }, cancellationToken);
     }
 }
 
@@ -117,19 +109,20 @@ public class ProviderSnapshotSourceFactory(ProviderAuthorizerResolver authorizer
         IdentityLink identity = ProviderLinkIdentity.From(link, protector);
         IRecordNormalizer normalizer = new ConvertingRecordNormalizer();
         TimeSpan timeout = UpstreamRequestPolicy.Timeout(options.Value.RequestTimeoutSeconds);
+        UpstreamTransport transport = new(Timeout: timeout);
         if (link.Provider == ProberType.Lxns && link.CredentialKind == CredentialKind.PersonalKey)
         {
             string key = protector.Unprotect(link.ProtectedRefreshToken
                 ?? throw new InvalidOperationException("Personal-key link has no stored key."));
-            return new LxnsPersonalSnapshotSource(key, normalizer, null, timeout);
+            return new LxnsPersonalSnapshotSource(key, normalizer, transport);
         }
 
         return link.Provider switch
         {
             ProberType.DivingFish => new DivingFishSnapshotSource(
-                new DivingFishDataSession(authorizers.Get(link.Provider), identity, null, timeout), normalizer),
+                new DivingFishDataSession(authorizers.Get(link.Provider), identity, transport), normalizer),
             ProberType.Lxns => new LxnsSnapshotSource(
-                new LxnsDataSession(authorizers.Get(link.Provider), identity, null, timeout), normalizer),
+                new LxnsDataSession(authorizers.Get(link.Provider), identity, transport), normalizer),
             _ => throw new ArgumentOutOfRangeException(nameof(link), link.Provider, "Unknown provider."),
         };
     }

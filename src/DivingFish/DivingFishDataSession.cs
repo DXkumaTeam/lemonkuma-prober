@@ -8,7 +8,7 @@ namespace Lemonkuma.Prober.DivingFish;
 /// link, and a 401 drops the cached token and retries once with a fresh one.
 /// </summary>
 public sealed class DivingFishDataSession(IProviderAuthorizer authorizer, ProviderLink link,
-    HttpMessageHandler? handler = null, TimeSpan? timeout = null)
+    UpstreamTransport transport = default)
 {
     public async Task<PlayerData> GetPlayerDataAsync(CancellationToken cancellationToken = default) =>
         await WithClientAsync(client => client.GetPlayerDataAsync(cancellationToken), cancellationToken);
@@ -53,27 +53,26 @@ public sealed class DivingFishDataSession(IProviderAuthorizer authorizer, Provid
     private async Task<T> WithClientAsync<T>(Func<DfBearerClient, Task<T>> action,
         CancellationToken cancellationToken)
     {
-        for (int attempt = 0; ; attempt++)
-        {
-            try
+        return await UpstreamRequestPolicy.ExecuteAsync(
+            () => CallAsync(action, cancellationToken), cancellationToken,
+            exception =>
             {
-                return await action(await CreateClientAsync(cancellationToken));
-            }
-            catch (DfApiException exception) when (exception.Kind == DfErrorKind.Unauthorized && attempt == 0)
-            {
-                authorizer.Invalidate(link);
-            }
-            catch (Exception exception) when (attempt == 0 &&
-                                               UpstreamRequestPolicy.ShouldRetry(exception, cancellationToken))
-            {
-                // One retry for 5xx, transport failures and timeouts; 429 stays single-shot.
-            }
-        }
+                if (exception is DfApiException { Kind: DfErrorKind.Unauthorized })
+                {
+                    authorizer.Invalidate(link);
+                    return true;
+                }
+
+                return UpstreamRequestPolicy.ShouldRetry(exception, cancellationToken);
+            });
     }
+
+    private async Task<T> CallAsync<T>(Func<DfBearerClient, Task<T>> action, CancellationToken cancellationToken) =>
+        await action(await CreateClientAsync(cancellationToken));
 
     private async Task<DfBearerClient> CreateClientAsync(CancellationToken cancellationToken)
     {
         ProviderToken token = await authorizer.GetAccessTokenAsync(link, cancellationToken);
-        return new(token.AccessToken, handler, timeout);
+        return new(token.AccessToken, transport);
     }
 }

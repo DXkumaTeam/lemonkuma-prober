@@ -1,11 +1,12 @@
+using Lemonkuma.Prober.Authorization;
 using System.Text.Json.Serialization;
 
 namespace Lemonkuma.Prober.Lxns;
 
 public abstract class LxnsDataClient : LxnsClient
 {
-    protected LxnsDataClient(string name, string token, HttpMessageHandler? handler = null,
-        TimeSpan? timeout = null) : base(handler, timeout) =>
+    protected LxnsDataClient(string name, string token, UpstreamTransport transport = default)
+        : base(transport) =>
         _httpClient.DefaultRequestHeaders.TryAddWithoutValidation(name, token);
 
     protected new async Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default)

@@ -5,6 +5,11 @@ namespace Lemonkuma.Prober.Lxns;
 
 public class LxnsResourceClient : LxnsClient
 {
+    public LxnsResourceClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
+        : base(handler, timeout)
+    {
+    }
+
     private async Task<T> GetListAsync<T>(string type, string includeType, int? version = null, bool? include = null,
         CancellationToken cancellationToken = default)
     {
@@ -29,7 +34,9 @@ public class LxnsResourceClient : LxnsClient
 
     public async Task<Song> GetSongAsync(int id, int? version = null, CancellationToken cancellationToken = default)
     {
-        string url = $"/api/v0/maimai/song/{id}";
+        // Non-standard charts use the internal id + 10000; the API wants the base song id back.
+        int baseId = id > 10000 ? id % 10000 : id;
+        string url = $"/api/v0/maimai/song/{baseId}";
         if (version.HasValue)
         {
             url += $"?version={version}";

@@ -28,17 +28,6 @@ public class Record
         }
     }
 
-    [JsonPropertyName("cid")]
-    public int? ChartId
-    {
-        get;
-        init
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(value ?? throw new ArgumentNullException());
-            field = value;
-        }
-    }
-
     [JsonPropertyName("ds")]
     public required Fraction LevelValue
     {

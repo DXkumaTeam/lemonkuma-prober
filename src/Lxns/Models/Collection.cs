@@ -16,6 +16,12 @@ public record Collection
 
     [JsonPropertyName("required")]
     public List<CollectionRequired>? Required { get; init; }
+
+    /// <summary>
+    /// Asset URL derived from the documented base (<c>https://assets2.lxns.net/maimai</c>); the
+    /// official site itself renders <c>{base}/{kind}/{id}.png</c>. Not every id has an asset.
+    /// </summary>
+    protected string AssetUrl(string kind) => $"https://assets2.lxns.net/maimai/{kind}/{Id}.png";
 }
 
 public record Title : Collection
@@ -27,7 +33,7 @@ public record Title : Collection
 public record Icon : Collection
 {
     [JsonIgnore]
-    public string Url => field ??= $"https://assets2.lxns.net/maimai/icon/{Id}.png";
+    public string Url => field ??= AssetUrl("icon");
 
     [JsonPropertyName("genre")]
     public required string Genre { get; init; }
@@ -36,7 +42,7 @@ public record Icon : Collection
 public record NamePlate : Collection
 {
     [JsonIgnore]
-    public string Url => field ??= $"https://assets2.lxns.net/maimai/plate/{Id}.png";
+    public string Url => field ??= AssetUrl("plate");
 
     [JsonPropertyName("genre")]
     public required string Genre { get; init; }
@@ -45,7 +51,7 @@ public record NamePlate : Collection
 public record Frame : Collection
 {
     [JsonIgnore]
-    public string Url => field ??= $"https://assets2.lxns.net/maimai/frame/{Id}.png";
+    public string Url => field ??= AssetUrl("frame");
 
     [JsonPropertyName("genre")]
     public required string Genre { get; init; }
@@ -54,8 +60,15 @@ public record Frame : Collection
 public record Trophy : Collection
 {
     [JsonIgnore]
-    public string Url => field ??= $"https://assets2.lxns.net/maimai/trophy/{Id}.png";
+    public string Url => field ??= AssetUrl("trophy");
 
     [JsonPropertyName("genre")]
     public required string Genre { get; init; }
+
+    // Documented title-only fields; both are nullable. The wire spells the colors capitalized.
+    [JsonPropertyName("color")]
+    public CommonTitleColorEnum? Color { get; init; }
+
+    [JsonPropertyName("release_date")]
+    public string? ReleaseDate { get; init; }
 }

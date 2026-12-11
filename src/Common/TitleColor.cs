@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Lemonkuma.Prober.Common;
 
-[JsonConverter(typeof(JsonStringEnumConverter<TitleColor>))]
+[JsonConverter(typeof(CaseInsensitiveEnumConverter<TitleColor>))]
 public enum TitleColor
 {
     [JsonStringEnumMemberName("normal")]

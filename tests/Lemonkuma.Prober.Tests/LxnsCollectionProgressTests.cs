@@ -1,3 +1,4 @@
+using Lemonkuma.Prober.Common;
 using Lemonkuma.Prober.Lxns;
 using Lemonkuma.Prober.Lxns.Enums;
 using Lemonkuma.Prober.Lxns.Models;
@@ -10,7 +11,8 @@ public class LxnsCollectionProgressTests
     private const string PlateJson = """{"success":true,"code":200,"data":{"id":7,"name":"p","genre":"g"}}""";
     private const string IconJson = """{"success":true,"code":200,"data":{"id":8,"name":"i","genre":"g"}}""";
     private const string FrameJson = """{"success":true,"code":200,"data":{"id":9,"name":"f","genre":"g"}}""";
-    private const string TrophyJson = """{"success":true,"code":200,"data":{"id":10,"name":"t","genre":"g"}}""";
+    private const string TrophyJson =
+        """{"success":true,"code":200,"data":{"id":10,"name":"t","genre":"g","color":"Gold","release_date":"2024-03-01"}}""";
 
     [Theory]
     [InlineData(CollectionType.Plate, PlateJson, 7, "/api/v0/maimai/player/123/plate/7")]
@@ -28,6 +30,34 @@ public class LxnsCollectionProgressTests
 
         Assert.Equal(expectedPath, Assert.Single(handler.Requests).Path);
         Assert.False(string.IsNullOrEmpty(progress.Name));
+    }
+
+    [Fact]
+    public async Task TrophyCarriesTheDocumentedTitleFieldsAndDerivedUrl()
+    {
+        RecordingHandler handler = new();
+        handler.Respond(json: TrophyJson);
+
+        Trophy trophy = await new LxnsDeveloperClient("token", handler).GetTrophyProgressAsync(42, 10);
+
+        Assert.Equal(TitleColor.Gold, trophy.Color);
+        Assert.Equal("2024-03-01", trophy.ReleaseDate);
+        Assert.Equal("https://assets2.lxns.net/maimai/trophy/10.png", trophy.Url);
+    }
+
+    [Theory]
+    [InlineData("Gold")]
+    [InlineData("gold")]
+    [InlineData("GOLD")]
+    public async Task TrophyColorParsesInAnyCase(string color)
+    {
+        RecordingHandler handler = new();
+        handler.Respond(json:
+            $$$"""{"success":true,"code":200,"data":{"id":10,"name":"t","genre":"g","color":"{{{color}}}"}}""");
+
+        Trophy trophy = await new LxnsDeveloperClient("token", handler).GetTrophyProgressAsync(42, 10);
+
+        Assert.Equal(TitleColor.Gold, trophy.Color);
     }
 
     [Fact]

@@ -19,6 +19,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Xunit;
+using PersistenceAuthorization = Lemonkuma.Prober.Persistence.Authorization;
 using User = Lemonkuma.Prober.Persistence.User;
 
 namespace Lemonkuma.Prober.Tests;
@@ -125,6 +126,21 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         context.Users.Add(user);
         await context.SaveChangesAsync();
         return user;
+    }
+
+    /// <summary>Seeds one authorized user for the app, optionally already revoked.</summary>
+    private async Task SeedAuthorizationAsync(App app, bool revoked = false)
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        User user = new() { DisplayName = "seeded-" + Guid.NewGuid().ToString("N") };
+        context.Authorizations.Add(new PersistenceAuthorization
+        {
+            User = user,
+            AppId = app.Id,
+            RevokedAt = revoked ? DateTimeOffset.UtcNow : null,
+        });
+        await context.SaveChangesAsync();
     }
 
     private static void AsUser(HttpClient client, User user)
@@ -649,5 +665,116 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpResponseMessage badRedirect = await client.GetAsync(
             $"/oauth/authorize?response_type=code&client_id={app.ClientId}&redirect_uri=https%3A%2F%2Fevil.example");
         Assert.Equal(HttpStatusCode.BadRequest, badRedirect.StatusCode);
+    }
+
+    [Fact]
+    public async Task UnreviewedAppStopsAtFiftyAuthorizedUsersAndResumesOnApprovalOrRevocation()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, _) = await CreateAppAsync(client, DeploymentKind.Public, ReviewState.Pending, Scope.ProfileRead);
+        for (int i = 0; i < 49; i++)
+        {
+            await SeedAuthorizationAsync(app);
+        }
+
+        User fiftieth = await CreateUserAsync("fiftieth");
+        HttpResponseMessage allowed = await AuthorizeAsync(client, fiftieth, app, NewVerifier(), [Scope.ProfileRead]);
+        Assert.Equal(HttpStatusCode.Redirect, allowed.StatusCode);
+        Assert.True(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(
+            allowed.Headers.Location!.ToString()).Query).ContainsKey("code"));
+
+        User fiftyFirst = await CreateUserAsync("fifty-first");
+        HttpResponseMessage refused = await AuthorizeAsync(client, fiftyFirst, app, NewVerifier(), [Scope.ProfileRead]);
+        Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
+        Uri location = refused.Headers.Location!;
+        Dictionary<string, Microsoft.Extensions.Primitives.StringValues> error =
+            Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(location.Query);
+        Assert.Equal(OAuthError.AccessDenied, error["error"].ToString());
+        Assert.Contains("50 authorized users", error["error_description"].ToString());
+
+        // Revoked rows do not count; still 50 live, so the refusal stands.
+        await SeedAuthorizationAsync(app, revoked: true);
+        HttpResponseMessage stillRefused = await AuthorizeAsync(client, fiftyFirst, app, NewVerifier(),
+            [Scope.ProfileRead]);
+        Assert.Equal(OAuthError.AccessDenied, Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+            stillRefused.Headers.Location!.Query)["error"].ToString());
+
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            PersistenceAuthorization live = await context.Authorizations
+                .FirstAsync(x => x.AppId == app.Id && x.RevokedAt == null);
+            live.RevokedAt = DateTimeOffset.UtcNow;
+            await context.SaveChangesAsync();
+        }
+
+        HttpResponseMessage afterRevoke = await AuthorizeAsync(client, fiftyFirst, app, NewVerifier(),
+            [Scope.ProfileRead]);
+        Assert.True(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+            afterRevoke.Headers.Location!.Query).ContainsKey("code"));
+
+        // Review lifts the cap entirely.
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            App row = await context.Apps.SingleAsync(x => x.Id == app.Id);
+            row.ReviewState = ReviewState.Approved;
+            await context.SaveChangesAsync();
+        }
+
+        User fiftySecond = await CreateUserAsync("fifty-second");
+        HttpResponseMessage approvedApp = await AuthorizeAsync(client, fiftySecond, app, NewVerifier(),
+            [Scope.ProfileRead]);
+        Assert.True(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+            approvedApp.Headers.Location!.Query).ContainsKey("code"));
+    }
+
+    [Fact]
+    public async Task DeviceApprovalShowsTheCapAndLeavesTheCodePending()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Pending,
+            Scope.ProfileRead);
+        for (int i = 0; i < 50; i++)
+        {
+            await SeedAuthorizationAsync(app);
+        }
+
+        HttpResponseMessage start = await client.PostAsync("/oauth/device_authorization", new FormUrlEncodedContent(
+            new Dictionary<string, string>
+            {
+                ["client_id"] = app.ClientId,
+                ["client_secret"] = secret,
+                ["scope"] = ScopeWire.ProfileRead,
+            }));
+        using JsonDocument started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        string userCode = started.RootElement.GetProperty("user_code").GetString()!;
+
+        User user = await CreateUserAsync("blocked");
+        AsUser(client, user);
+        List<KeyValuePair<string, string>> approval =
+        [
+            new("user_code", userCode),
+            new("decision", "approve"),
+            new("granted", ScopeWire.ProfileRead),
+        ];
+
+        HttpResponseMessage refused = await client.PostAsync("/oauth/device", new FormUrlEncodedContent(approval));
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Contains("授权失败", await refused.Content.ReadAsStringAsync());
+
+        // The code was not consumed: approving after review succeeds on the same user code.
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            App row = await context.Apps.SingleAsync(x => x.Id == app.Id);
+            row.ReviewState = ReviewState.Approved;
+            await context.SaveChangesAsync();
+        }
+
+        HttpResponseMessage allowed = await client.PostAsync("/oauth/device", new FormUrlEncodedContent(approval));
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
     }
 }

@@ -58,8 +58,18 @@ public sealed class OAuthDeviceController(
             .Select(x => ScopeWire.TryParse(x, out Scope parsed) ? parsed : (Scope)(-1))
             .ToList();
 
-        PersistenceAuthorization authorization = await grants.UpsertAsync(user, row.App!, scopes,
-            row.SubjectRef, row.BindingLabel, cancellationToken);
+        PersistenceAuthorization authorization;
+        try
+        {
+            authorization = await grants.UpsertAsync(user, row.App!, scopes,
+                row.SubjectRef, row.BindingLabel, cancellationToken);
+        }
+        catch (OAuthException exception)
+        {
+            // An unreviewed app that hit its user cap leaves the device code pending for a retry.
+            return Html(OAuthPages.Message("授权失败", exception.Message), (int)exception.StatusCode);
+        }
+
         row.AuthorizationId = authorization.Id;
         row.State = DeviceCodeState.Approved;
         await context.SaveChangesAsync(cancellationToken);

@@ -1,11 +1,13 @@
 using PersistenceAuthorization = Lemonkuma.Prober.Persistence.Authorization;
 using Lemonkuma.Prober.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using System.Net;
 
 namespace Lemonkuma.Prober.Authorization.Server;
 
 /// <summary>Creates or refreshes the per-user, per-app authorization record and its scope rows.</summary>
-public sealed class GrantStore(ProberDbContext context, TimeProvider time)
+public sealed class GrantStore(ProberDbContext context, TimeProvider time, IOptions<OAuthOptions> options)
 {
     public async Task<PersistenceAuthorization> UpsertAsync(User user, App app, IReadOnlyList<Scope> scopes,
         string? subjectRef = null, string? bindingLabel = null,
@@ -17,6 +19,7 @@ public sealed class GrantStore(ProberDbContext context, TimeProvider time)
 
         if (authorization is null)
         {
+            await EnsureRoomForUnreviewedAsync(app, cancellationToken);
             authorization = new() { User = user, App = app };
             context.Authorizations.Add(authorization);
         }
@@ -50,6 +53,27 @@ public sealed class GrantStore(ProberDbContext context, TimeProvider time)
 
         await context.SaveChangesAsync(cancellationToken);
         return authorization;
+    }
+
+    /// <summary>
+    /// The ADR-0006 allowance on apps that are not approved yet. The count-then-insert can race by one
+    /// user under concurrent approvals, which the allowance tolerates.
+    /// </summary>
+    private async Task EnsureRoomForUnreviewedAsync(App app, CancellationToken cancellationToken)
+    {
+        if (app.ReviewState == ReviewState.Approved)
+        {
+            return;
+        }
+
+        int cap = options.Value.UnreviewedAuthorizedUserCap;
+        int authorized = await context.Authorizations
+            .CountAsync(x => x.AppId == app.Id && x.RevokedAt == null, cancellationToken);
+        if (authorized >= cap)
+        {
+            throw new OAuthException(HttpStatusCode.Forbidden, OAuthError.AccessDenied,
+                $"The app is not approved yet and has reached its limit of {cap} authorized users.");
+        }
     }
 
     /// <summary>Bumps the version so every token minted under the authorization stops validating.</summary>

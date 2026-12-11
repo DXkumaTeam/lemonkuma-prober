@@ -25,6 +25,9 @@ public sealed class OAuthOptions
     public int PersonalTokenCallsPerMinute { get; set; } = 120;
     public int PersonalTokenLifetimeDays { get; set; } = 90;
 
+    /// <summary>An app still awaiting review may hold at most this many authorized users (ADR-0006).</summary>
+    public int UnreviewedAuthorizedUserCap { get; set; } = 50;
+
     /// <summary>A self-hosted instance can turn off third-party registration and keep personal tokens.</summary>
     public bool ThirdPartyAppsEnabled { get; set; } = true;
 

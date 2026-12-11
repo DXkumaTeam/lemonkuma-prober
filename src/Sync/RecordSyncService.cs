@@ -65,7 +65,7 @@ public sealed class RecordSyncService(ProberDbContext context, ProviderSnapshotS
             return profile;
         }
 
-        await SyncProviderAsync(userId, link.Provider, force: true, cancellationToken);
+        await SyncProviderAsync(userId, link.Provider, force: false, cancellationToken);
         return await GetProfileAsync(userId, cancellationToken);
     }
 

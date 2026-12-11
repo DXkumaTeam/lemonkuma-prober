@@ -1,0 +1,411 @@
+using Lemonkuma.Prober.Authorization;
+using Lemonkuma.Prober.Authorization.Server;
+using Lemonkuma.Prober.Common;
+using Lemonkuma.Prober.Persistence;
+using Lemonkuma.Prober.Sync;
+using Microsoft.Extensions.DependencyInjection;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Xunit;
+using CommonRecord = Lemonkuma.Prober.Common.Record;
+using ELink = Lemonkuma.Prober.Persistence.ProviderLink;
+using EState = Lemonkuma.Prober.Persistence.ProviderLinkState;
+using PersistenceAuthorization = Lemonkuma.Prober.Persistence.Authorization;
+using User = Lemonkuma.Prober.Persistence.User;
+
+namespace Lemonkuma.Prober.Tests;
+
+public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFactory>
+{
+    private async Task<User> CreateUserAsync()
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        User user = new() { DisplayName = "players-" + Guid.NewGuid().ToString("N") };
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+        return user;
+    }
+
+    private async Task LinkAsync(User user, ProberType provider,
+        EState state = EState.Active, string? subject = null)
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        context.ProviderLinks.Add(new ELink
+        {
+            UserId = user.Id,
+            Provider = provider,
+            Subject = subject ?? "subject-" + user.Id,
+            State = state,
+        });
+        await context.SaveChangesAsync();
+    }
+
+    private async Task SyncAsync(User user, ProberType provider = ProberType.Lxns)
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<RecordSyncService>()
+            .SyncProviderAsync(user.Id, provider, true);
+    }
+
+    private async Task<string> PersonalTokenAsync(User user)
+    {
+        HttpClient client = factory.NewClient();
+        client.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
+        HttpResponseMessage response = await client.PostAsync("/api/personal-token",
+            new FormUrlEncodedContent([]));
+        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.GetProperty("token").GetString()!;
+    }
+
+    private async Task<App> CreateAppAsync()
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        App app = new()
+        {
+            ClientId = "players-" + Guid.NewGuid().ToString("N"),
+            DeploymentKind = DeploymentKind.Confidential,
+            ReviewState = ReviewState.Approved,
+            Name = "players",
+        };
+        context.Apps.Add(app);
+        await context.SaveChangesAsync();
+        return app;
+    }
+
+    private async Task<string> AppTokenAsync(User user, App app, Scope[] scopes, string? subjectRef = null)
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        PersistenceAuthorization authorization = new()
+        {
+            UserId = user.Id,
+            AppId = app.Id,
+            SubjectRef = subjectRef,
+        };
+        foreach (Scope scope_ in scopes)
+        {
+            authorization.Scopes.Add(new AuthorizationScope { Scope = scope_ });
+        }
+
+        context.Authorizations.Add(authorization);
+        await context.SaveChangesAsync();
+
+        AccessTokenService tokens = scope.ServiceProvider.GetRequiredService<AccessTokenService>();
+        return await tokens.IssueAsync(user, app, authorization, scopes, TimeSpan.FromMinutes(5),
+            OAuthFactory.Issuer);
+    }
+
+    private HttpClient Bearer(string token)
+    {
+        HttpClient client = factory.NewClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    private static async Task<(HttpStatusCode Status, JsonElement Body)> GetAsync(HttpClient client, string path)
+    {
+        using HttpResponseMessage response = await client.GetAsync(path);
+        string body = await response.Content.ReadAsStringAsync();
+        using JsonDocument document = JsonDocument.Parse(body);
+        return (response.StatusCode, document.RootElement.Clone());
+    }
+
+    [Fact]
+    public async Task MeReturnsTheSnapshotAsACommonUser()
+    {
+        factory.ResetAll();
+        User user = await CreateUserAsync();
+        await LinkAsync(user, ProberType.Lxns);
+        factory.Upstream.Lxns.Next = FakeSnapshots.With("本人");
+        await SyncAsync(user);
+        HttpClient client = Bearer(await PersonalTokenAsync(user));
+
+        (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("本人", body.GetProperty("name").GetString());
+        Assert.Equal("lxns", body.GetProperty("prober").GetString());
+        Assert.Equal(15500, body.GetProperty("dxRating").GetInt32());
+        Assert.False(body.GetProperty("mayMasked").GetBoolean());
+        Assert.Contains("/icon/1.png", body.GetProperty("iconUrl").GetString());
+    }
+
+    [Fact]
+    public async Task OtherProfileCarriesMayMasked()
+    {
+        factory.ResetAll();
+        App app = await CreateAppAsync();
+        User caller = await CreateUserAsync();
+        User owner = await CreateUserAsync();
+        await LinkAsync(owner, ProberType.Lxns);
+        factory.Upstream.Lxns.Next = FakeSnapshots.With("他人");
+        await SyncAsync(owner);
+        // Give the owner a ref under the app.
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            context.Authorizations.Add(new PersistenceAuthorization
+            {
+                UserId = owner.Id, AppId = app.Id, SubjectRef = "ref:owner",
+            });
+            await context.SaveChangesAsync();
+        }
+
+        string callerToken = await AppTokenAsync(caller, app, [Scope.ProfileRead]);
+        HttpClient client = Bearer(callerToken);
+        (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/ref:owner/profile");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("他人", body.GetProperty("name").GetString());
+        Assert.True(body.GetProperty("mayMasked").GetBoolean());
+    }
+
+    [Fact]
+    public async Task NeedsPermissionMasksOthersButNotSelf()
+    {
+        factory.ResetAll();
+        App app = await CreateAppAsync();
+        User caller = await CreateUserAsync();
+        User owner = await CreateUserAsync();
+        await LinkAsync(owner, ProberType.Lxns);
+        await LinkAsync(owner, ProberType.DivingFish, EState.NeedsPermission);
+        factory.Upstream.Lxns.Next = FakeSnapshots.With("受限");
+        await SyncAsync(owner);
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            context.Authorizations.Add(new PersistenceAuthorization
+            {
+                UserId = owner.Id, AppId = app.Id, SubjectRef = "ref:owner",
+            });
+            await context.SaveChangesAsync();
+        }
+
+        HttpClient other = Bearer(await AppTokenAsync(caller, app, [Scope.ProfileRead]));
+        (HttpStatusCode maskedStatus, JsonElement masked) = await GetAsync(other, "/players/ref:owner/profile");
+        Assert.Equal(HttpStatusCode.Forbidden, maskedStatus);
+        Assert.Equal("MASKED", masked.GetProperty("code").GetString());
+
+        HttpClient self = Bearer(await PersonalTokenAsync(owner));
+        (HttpStatusCode selfStatus, JsonElement selfBody) = await GetAsync(self, "/players/me");
+        Assert.Equal(HttpStatusCode.OK, selfStatus);
+        Assert.Equal("受限", selfBody.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task BestsAreOrderedByRatingAndCarryCommonRecords()
+    {
+        factory.ResetAll();
+        User user = await CreateUserAsync();
+        await LinkAsync(user, ProberType.Lxns);
+        factory.Upstream.Lxns.Next = FakeSnapshots.With("bests",
+            FakeSnapshots.Record(101, ChartType.Standard, Difficulty.Basic) with { DXRating = 100 },
+            FakeSnapshots.Record(102, ChartType.DX, Difficulty.Expert) with { DXRating = 300 },
+            FakeSnapshots.Record(103, ChartType.Standard, Difficulty.Master) with { DXRating = 200 });
+        await SyncAsync(user);
+        HttpClient client = Bearer(await PersonalTokenAsync(user));
+
+        (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me/bests");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        int[] ratings = body.EnumerateArray().Select(x => x.GetProperty("dxRating").GetInt32()).ToArray();
+        Assert.Equal([300, 200, 100], ratings);
+        Assert.Equal("song-102", body[0].GetProperty("chart").GetProperty("song").GetProperty("title").GetString());
+        Assert.Equal("绿", body[2].GetProperty("chart").GetProperty("difficulty").GetString());
+    }
+
+    [Fact]
+    public async Task BestsRequireTheirOwnScope()
+    {
+        factory.ResetAll();
+        App app = await CreateAppAsync();
+        User user = await CreateUserAsync();
+        await LinkAsync(user, ProberType.Lxns);
+        factory.Upstream.Lxns.Next = FakeSnapshots.With("scope");
+        await SyncAsync(user);
+        HttpClient client = Bearer(await AppTokenAsync(user, app, [Scope.ProfileRead]));
+
+        (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me/bests");
+
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Equal("FORBIDDEN", body.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task FailedFirstPullAnswersUpstreamErrorAndKeepsFailing()
+    {
+        factory.ResetAll();
+        User user = await CreateUserAsync();
+        await LinkAsync(user, ProberType.Lxns);
+        factory.Upstream.Lxns.FailNext = new Lxns.LxnsApiException(
+            Lxns.LxnsApiError.RateLimited, "busy", (HttpStatusCode)429);
+        HttpClient client = Bearer(await PersonalTokenAsync(user));
+
+        (HttpStatusCode firstStatus, JsonElement first) = await GetAsync(client, "/players/me");
+        Assert.Equal(HttpStatusCode.BadGateway, firstStatus);
+        Assert.Equal("UPSTREAM_ERROR", first.GetProperty("code").GetString());
+
+        factory.Upstream.Lxns.FailNext = new Lxns.LxnsApiException(
+            Lxns.LxnsApiError.RateLimited, "busy", (HttpStatusCode)429);
+        (HttpStatusCode secondStatus, JsonElement second) = await GetAsync(client, "/players/me");
+        Assert.Equal(HttpStatusCode.BadGateway, secondStatus);
+        Assert.Equal("UPSTREAM_ERROR", second.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task AllThreeEndpointsRequireAToken()
+    {
+        factory.ResetAll();
+        HttpClient client = factory.NewClient();
+
+        foreach (string path in new[] { "/players/me", "/players/ref:any/profile", "/players/ref:any/bests" })
+        {
+            (HttpStatusCode status, JsonElement body) = await GetAsync(client, path);
+            Assert.Equal(HttpStatusCode.Unauthorized, status);
+            Assert.Equal("UNAUTHENTICATED", body.GetProperty("code").GetString());
+            Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("request_id").GetString()));
+        }
+    }
+
+    [Fact]
+    public async Task QuotaExhaustionIsRateLimited()
+    {
+        factory.ResetAll();
+        App app = await CreateAppAsync();
+        User user = await CreateUserAsync();
+        DateTimeOffset now = factory.Clock.GetUtcNow();
+        DateTimeOffset day = new(now.UtcDateTime.Date, TimeSpan.Zero);
+        DateTimeOffset minute = new(now.UtcDateTime.AddTicks(-(now.UtcDateTime.Ticks % TimeSpan.TicksPerMinute)),
+            TimeSpan.Zero);
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            context.QuotaCounters.Add(new QuotaCounter
+            {
+                AppId = app.Id,
+                UserId = user.Id,
+                Kind = QuotaKind.DataUser,
+                WindowStart = day,
+                LastMinute = minute.AddMinutes(-1),
+                Count = 200,
+            });
+            await context.SaveChangesAsync();
+        }
+
+        HttpClient client = Bearer(await AppTokenAsync(user, app, [Scope.ProfileRead, Scope.RecordsRead]));
+        foreach (string path in new[] { "/players/me", "/players/ref:any/profile", "/players/ref:any/bests" })
+        {
+            (HttpStatusCode status, JsonElement body) = await GetAsync(client, path);
+            Assert.Equal((HttpStatusCode)429, status);
+            Assert.Equal("RATE_LIMITED", body.GetProperty("code").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task MeMatchesTheCallersOwnRef()
+    {
+        factory.ResetAll();
+        App app = await CreateAppAsync();
+        User user = await CreateUserAsync();
+        await LinkAsync(user, ProberType.Lxns);
+        factory.Upstream.Lxns.Next = FakeSnapshots.With("一致",
+            FakeSnapshots.Record(101, ChartType.Standard, Difficulty.Basic));
+        await SyncAsync(user);
+
+        HttpClient client = Bearer(await AppTokenAsync(user, app, [Scope.ProfileRead], "ref:self"));
+        (HttpStatusCode meStatus, JsonElement me) = await GetAsync(client, "/players/me");
+        (HttpStatusCode refStatus, JsonElement byRef) = await GetAsync(client, "/players/ref:self/profile");
+
+        Assert.Equal(HttpStatusCode.OK, meStatus);
+        Assert.Equal(HttpStatusCode.OK, refStatus);
+        Assert.Equal(me.GetProperty("name").GetString(), byRef.GetProperty("name").GetString());
+        Assert.Equal(me.GetProperty("dxRating").GetInt32(), byRef.GetProperty("dxRating").GetInt32());
+        Assert.False(me.GetProperty("mayMasked").GetBoolean());
+        Assert.False(byRef.GetProperty("mayMasked").GetBoolean());
+    }
+
+    [Fact]
+    public async Task BestsAreCappedAtFifty()
+    {
+        factory.ResetAll();
+        User user = await CreateUserAsync();
+        await LinkAsync(user, ProberType.Lxns);
+        CommonRecord[] records = Enumerable.Range(1, 55)
+            .Select(i => FakeSnapshots.Record(i, ChartType.Standard, Difficulty.Basic) with { DXRating = i })
+            .ToArray();
+        factory.Upstream.Lxns.Next = FakeSnapshots.With("cap", records);
+        await SyncAsync(user);
+        HttpClient client = Bearer(await PersonalTokenAsync(user));
+
+        (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me/bests");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(50, body.GetArrayLength());
+        Assert.Equal(55, body[0].GetProperty("dxRating").GetInt32());
+        Assert.Equal(6, body[49].GetProperty("dxRating").GetInt32());
+    }
+
+    [Fact]
+    public async Task MaskedTargetAlsoMasksBests()
+    {
+        factory.ResetAll();
+        App app = await CreateAppAsync();
+        User caller = await CreateUserAsync();
+        User owner = await CreateUserAsync();
+        await LinkAsync(owner, ProberType.Lxns);
+        await LinkAsync(owner, ProberType.DivingFish, EState.NeedsPermission);
+        factory.Upstream.Lxns.Next = FakeSnapshots.With("受限",
+            FakeSnapshots.Record(101, ChartType.Standard, Difficulty.Basic));
+        await SyncAsync(owner);
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            context.Authorizations.Add(new PersistenceAuthorization
+            {
+                UserId = owner.Id, AppId = app.Id, SubjectRef = "ref:owner",
+            });
+            await context.SaveChangesAsync();
+        }
+
+        HttpClient other = Bearer(await AppTokenAsync(caller, app, [Scope.RecordsRead]));
+        (HttpStatusCode maskedStatus, JsonElement masked) = await GetAsync(other, "/players/ref:owner/bests");
+        Assert.Equal(HttpStatusCode.Forbidden, maskedStatus);
+        Assert.Equal("MASKED", masked.GetProperty("code").GetString());
+
+        HttpClient visible = other;
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            context.ProviderLinks.RemoveRange(context.ProviderLinks.Where(
+                x => x.UserId == owner.Id && x.State == EState.NeedsPermission));
+            await context.SaveChangesAsync();
+        }
+
+        (HttpStatusCode status, JsonElement body) = await GetAsync(visible, "/players/ref:owner/bests");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Single(body.EnumerateArray());
+    }
+
+    [Fact]
+    public async Task UserWithoutLinkHasNoProfile()
+    {
+        factory.ResetAll();
+        User user = await CreateUserAsync();
+        HttpClient client = Bearer(await PersonalTokenAsync(user));
+
+        (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me");
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        Assert.Equal("NOT_FOUND", body.GetProperty("code").GetString());
+
+        foreach (string path in new[] { "/players/ref:any/profile", "/players/ref:any/bests" })
+        {
+            (HttpStatusCode refStatus, JsonElement refBody) = await GetAsync(client, path);
+            Assert.Equal(HttpStatusCode.NotFound, refStatus);
+            Assert.Equal("NOT_FOUND", refBody.GetProperty("code").GetString());
+        }
+    }
+}

@@ -21,12 +21,17 @@ public abstract class LxnsClient
     protected HttpClient _httpClient;
     protected JsonSerializerOptions _jsonOptions;
 
-    protected LxnsClient(HttpMessageHandler? handler = null)
+    protected LxnsClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
     {
         _httpClient = new(handler ?? SharedHandler, false)
         {
             BaseAddress = new("https://maimai.lxns.net/")
         };
+        if (timeout is { } limit)
+        {
+            _httpClient.Timeout = limit;
+        }
+
         _httpClient.DefaultRequestHeaders.UserAgent.Add(new("pjkuma-lemonkuma", UserAgentVersion));
         _jsonOptions = SharedJsonOptions;
     }

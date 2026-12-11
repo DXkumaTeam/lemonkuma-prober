@@ -8,8 +8,8 @@ namespace Lemonkuma.Prober.DivingFish;
 /// token itself decides whose data is read — none of these methods take qq/username. Tokens are
 /// exchanged elsewhere; this class only carries one.
 /// </summary>
-public class DfBearerClient(string accessToken, HttpMessageHandler? handler = null)
-    : DfDataClient("Authorization", $"Bearer {accessToken}", handler)
+public class DfBearerClient(string accessToken, HttpMessageHandler? handler = null, TimeSpan? timeout = null)
+    : DfDataClient("Authorization", $"Bearer {accessToken}", handler, timeout)
 {
     public async Task<PlayerData> GetPlayerDataAsync(CancellationToken cancellationToken = default) =>
         await GetAsync<PlayerData>("/api/maimaidxprober/player/records", cancellationToken);

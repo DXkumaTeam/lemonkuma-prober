@@ -8,7 +8,7 @@ namespace Lemonkuma.Prober.Lxns;
 /// after a 401 with the cached token dropped.
 /// </summary>
 public sealed class LxnsDataSession(IProviderAuthorizer authorizer, ProviderLink link,
-    HttpMessageHandler? handler = null)
+    HttpMessageHandler? handler = null, TimeSpan? timeout = null)
 {
     public async Task<Player> GetPlayerAsync(CancellationToken cancellationToken = default) =>
         await WithClientAsync(client => client.GetPlayerAsync(cancellationToken), cancellationToken);
@@ -27,20 +27,27 @@ public sealed class LxnsDataSession(IProviderAuthorizer authorizer, ProviderLink
     private async Task<T> WithClientAsync<T>(Func<LxnsOAuthDataClient, Task<T>> action,
         CancellationToken cancellationToken)
     {
-        try
+        for (int attempt = 0; ; attempt++)
         {
-            return await action(await CreateClientAsync(cancellationToken));
-        }
-        catch (LxnsApiException exception) when (exception.Kind == LxnsApiError.Unauthorized)
-        {
-            authorizer.Invalidate(link);
-            return await action(await CreateClientAsync(cancellationToken));
+            try
+            {
+                return await action(await CreateClientAsync(cancellationToken));
+            }
+            catch (LxnsApiException exception) when (exception.Kind == LxnsApiError.Unauthorized && attempt == 0)
+            {
+                authorizer.Invalidate(link);
+            }
+            catch (Exception exception) when (attempt == 0 &&
+                                               UpstreamRequestPolicy.ShouldRetry(exception, cancellationToken))
+            {
+                // One retry for 5xx, transport failures and timeouts; 429 stays single-shot.
+            }
         }
     }
 
     private async Task<LxnsOAuthDataClient> CreateClientAsync(CancellationToken cancellationToken)
     {
         ProviderToken token = await authorizer.GetAccessTokenAsync(link, cancellationToken);
-        return new(token.AccessToken, handler);
+        return new(token.AccessToken, handler, timeout);
     }
 }

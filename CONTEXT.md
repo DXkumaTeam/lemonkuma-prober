@@ -53,8 +53,12 @@ _Avoid_: 把单条成绩行当快照；把上游实时响应当成已落库数�
 _Avoid_: 与向上游推送成绩混用。
 
 **UPSTREAM_ERROR**:
-同步失败时写在快照上的依据码，快照内容保持上一次成功的值。401 重试后仍失败把绑定标为 `NeedsReexchange`，权限类失败标为 `NeedsPermission`。
+同步失败时写在快照上的依据码，快照内容保持上一次成功的值。401 重试后仍失败把绑定标为 `NeedsReexchange`，权限类失败标为 `NeedsPermission`。超时与 5xx 走一次重试，仍失败同样落这个码；429 不重试。
 _Avoid_: 把上游失败当成快照失效或删除快照。
+
+**上游超时（Upstream timeout）**:
+数据面上游请求 3 秒上限（`Providers:RequestTimeoutSeconds`），超时与 5xx、传输错误一样只重试一次，调用方取消不重试。
+_Avoid_: 与 token 刷新那次 401 重试混为一谈。
 
 **请求 ID（request_id）**:
 每个数据面响应带上的关联标识，同时出现在 `X-Request-Id` 与日志里；调用方送来的同名头会被沿用。

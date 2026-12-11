@@ -3,8 +3,8 @@ using Lemonkuma.Prober.Lxns.Models;
 namespace Lemonkuma.Prober.Lxns;
 
 /// <summary>Lxns personal endpoints authenticated with an OAuth access token.</summary>
-public class LxnsOAuthDataClient(string accessToken, HttpMessageHandler? handler = null)
-    : LxnsDataClient("Authorization", $"Bearer {accessToken}", handler)
+public class LxnsOAuthDataClient(string accessToken, HttpMessageHandler? handler = null,
+    TimeSpan? timeout = null) : LxnsDataClient("Authorization", $"Bearer {accessToken}", handler, timeout)
 {
     public async Task<Player> GetPlayerAsync(CancellationToken cancellationToken = default) =>
         await GetAsync<Player>("/api/v0/user/maimai/player", cancellationToken);

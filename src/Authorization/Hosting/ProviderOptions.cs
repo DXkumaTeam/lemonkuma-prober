@@ -16,6 +16,9 @@ public sealed class ProvidersOptions
 {
     public ProviderOptions? DivingFish { get; set; }
     public ProviderOptions? Lxns { get; set; }
+
+    /// <summary>Data-plane upstream timeout; the bot contract asks for 3 seconds.</summary>
+    public int RequestTimeoutSeconds { get; set; } = 3;
 }
 
 public enum ProviderAvailability

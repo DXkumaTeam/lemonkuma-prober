@@ -14,14 +14,27 @@ internal sealed record RecordedRequest(HttpMethod Method, string Path, string? B
 /// </summary>
 internal sealed class RecordingHandler : HttpMessageHandler
 {
-    private readonly Queue<Func<HttpRequestMessage, HttpResponseMessage>> _responders = new();
+    private readonly Queue<Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>>
+        _responders = new();
 
     public List<RecordedRequest> Requests { get; } = [];
 
     public void Respond(HttpStatusCode statusCode = HttpStatusCode.OK, string json = "{}") =>
-        _responders.Enqueue(_ => new HttpResponseMessage(statusCode)
+        _responders.Enqueue((_, _) => Task.FromResult(new HttpResponseMessage(statusCode)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        }));
+
+    /// <summary>Waits longer than a (test-shortened) client timeout before answering.</summary>
+    public void DelayThenRespond(TimeSpan delay, HttpStatusCode statusCode = HttpStatusCode.OK,
+        string json = "{}") =>
+        _responders.Enqueue(async (_, cancellationToken) =>
+        {
+            await Task.Delay(delay, cancellationToken);
+            return new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
         });
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
@@ -36,7 +49,7 @@ internal sealed class RecordingHandler : HttpMessageHandler
             request.Headers.TryGetValues("X-User-Token", out IEnumerable<string>? token)
                 ? token.Single()
                 : null));
-        return _responders.Dequeue()(request);
+        return await _responders.Dequeue()(request, cancellationToken);
     }
 }
 

@@ -133,8 +133,9 @@ public sealed class RecordSyncService(ProberDbContext context, ProviderSnapshotS
         {
             snapshot = await sources.Create(link).FetchAsync(cancellationToken);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            // The caller went away; an upstream timeout is recorded like any other failure instead.
             throw;
         }
         catch (Exception exception)

@@ -25,12 +25,17 @@ public abstract class DfClient
     protected HttpClient _httpClient;
     protected JsonSerializerOptions _jsonOptions;
 
-    protected DfClient(HttpMessageHandler? handler = null)
+    protected DfClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
     {
         _httpClient = new(handler ?? SharedHandler, false)
         {
             BaseAddress = new("https://www.diving-fish.com/")
         };
+        if (timeout is { } limit)
+        {
+            _httpClient.Timeout = limit;
+        }
+
         _httpClient.DefaultRequestHeaders.UserAgent.Add(new("pjkuma-lemonkuma", UserAgentVersion));
         _jsonOptions = SharedJsonOptions;
     }

@@ -271,6 +271,69 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     }
 
     [Fact]
+    public async Task DelayedPullTimesOutAndIsRetriedOnce()
+    {
+        factory.ResetAll();
+        User user = await CreateUserAsync();
+        await LinkAsync(user, ProberType.Lxns);
+        RecordingHandler handler = new();
+        handler.DelayThenRespond(TimeSpan.FromMilliseconds(400));
+        handler.DelayThenRespond(TimeSpan.FromMilliseconds(400));
+        factory.Sources.Wire = true;
+        factory.Sources.Handler = handler;
+        factory.Sources.Timeout = TimeSpan.FromMilliseconds(100);
+        HttpClient client = Bearer(await PersonalTokenAsync(user));
+
+        (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me");
+
+        Assert.Equal(HttpStatusCode.BadGateway, status);
+        Assert.Equal("UPSTREAM_ERROR", body.GetProperty("code").GetString());
+        // One player request per attempt: the timeout is retried once, then surfaces upstream error.
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ServerErrorIsRetriedOnceThenSucceeds()
+    {
+        factory.ResetAll();
+        User user = await CreateUserAsync();
+        await LinkAsync(user, ProberType.DivingFish);
+        RecordingHandler handler = new();
+        handler.Respond(HttpStatusCode.InternalServerError, """{"status":"error","message":"boom"}""");
+        handler.Respond(json: """
+            {"username":"u","rating":15000,"additional_rating":0,"nickname":"df-retry","plate":"","records":[]}
+            """);
+        factory.Sources.Wire = true;
+        factory.Sources.Handler = handler;
+        HttpClient client = Bearer(await PersonalTokenAsync(user));
+
+        (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("df-retry", body.GetProperty("name").GetString());
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task RateLimitedPullIsNotRetried()
+    {
+        factory.ResetAll();
+        User user = await CreateUserAsync();
+        await LinkAsync(user, ProberType.DivingFish);
+        RecordingHandler handler = new();
+        handler.Respond((HttpStatusCode)429, """{"status":"error","message":"busy"}""");
+        factory.Sources.Wire = true;
+        factory.Sources.Handler = handler;
+        HttpClient client = Bearer(await PersonalTokenAsync(user));
+
+        (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me");
+
+        Assert.Equal(HttpStatusCode.BadGateway, status);
+        Assert.Equal("UPSTREAM_ERROR", body.GetProperty("code").GetString());
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
     public async Task AllThreeEndpointsRequireAToken()
     {
         factory.ResetAll();

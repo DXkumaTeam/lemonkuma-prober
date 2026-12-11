@@ -8,7 +8,7 @@ namespace Lemonkuma.Prober.DivingFish;
 /// link, and a 401 drops the cached token and retries once with a fresh one.
 /// </summary>
 public sealed class DivingFishDataSession(IProviderAuthorizer authorizer, ProviderLink link,
-    HttpMessageHandler? handler = null)
+    HttpMessageHandler? handler = null, TimeSpan? timeout = null)
 {
     public async Task<PlayerData> GetPlayerDataAsync(CancellationToken cancellationToken = default) =>
         await WithClientAsync(client => client.GetPlayerDataAsync(cancellationToken), cancellationToken);
@@ -53,20 +53,27 @@ public sealed class DivingFishDataSession(IProviderAuthorizer authorizer, Provid
     private async Task<T> WithClientAsync<T>(Func<DfBearerClient, Task<T>> action,
         CancellationToken cancellationToken)
     {
-        try
+        for (int attempt = 0; ; attempt++)
         {
-            return await action(await CreateClientAsync(cancellationToken));
-        }
-        catch (DfApiException exception) when (exception.Kind == DfErrorKind.Unauthorized)
-        {
-            authorizer.Invalidate(link);
-            return await action(await CreateClientAsync(cancellationToken));
+            try
+            {
+                return await action(await CreateClientAsync(cancellationToken));
+            }
+            catch (DfApiException exception) when (exception.Kind == DfErrorKind.Unauthorized && attempt == 0)
+            {
+                authorizer.Invalidate(link);
+            }
+            catch (Exception exception) when (attempt == 0 &&
+                                               UpstreamRequestPolicy.ShouldRetry(exception, cancellationToken))
+            {
+                // One retry for 5xx, transport failures and timeouts; 429 stays single-shot.
+            }
         }
     }
 
     private async Task<DfBearerClient> CreateClientAsync(CancellationToken cancellationToken)
     {
         ProviderToken token = await authorizer.GetAccessTokenAsync(link, cancellationToken);
-        return new(token.AccessToken, handler);
+        return new(token.AccessToken, handler, timeout);
     }
 }

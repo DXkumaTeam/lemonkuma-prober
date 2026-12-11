@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -81,28 +82,33 @@ public sealed class FakeUpstream
 }
 
 public sealed class SwitchSourceFactory(ProviderAuthorizerResolver authorizers, SecretProtector protector,
-    FakeUpstream upstream) : ProviderSnapshotSourceFactory(authorizers, protector)
+    FakeUpstream upstream, IOptions<ProvidersOptions> options)
+    : ProviderSnapshotSourceFactory(authorizers, protector, options)
 {
     public bool Wire { get; set; }
     public HttpMessageHandler? Handler { get; set; }
+
+    /// <summary>Overrides the configured 3 s upstream timeout so timeout tests stay fast.</summary>
+    public TimeSpan? Timeout { get; set; }
     internal FakeAuthorizer DivingFish { get; } = new(ProberType.DivingFish, "df-1", "df-2", "df-3", "df-4");
     internal FakeAuthorizer Lxns { get; } = new(ProberType.Lxns, "lx-1", "lx-2", "lx-3", "lx-4");
 
     public override IProviderSnapshotSource Create(ProviderLink link)
     {
         IdentityLink identity = new(link.UserId.ToString(), link.Subject);
+        TimeSpan timeout = Timeout ??= Authorization.UpstreamRequestPolicy.Timeout(options.Value.RequestTimeoutSeconds);
         if (link.Provider == ProberType.Lxns && link.CredentialKind == CredentialKind.PersonalKey)
         {
             string key = protector.Unprotect(link.ProtectedRefreshToken!);
-            return new LxnsPersonalSnapshotSource(key, new StubNormalizer(), Handler);
+            return new LxnsPersonalSnapshotSource(key, new StubNormalizer(), Handler, timeout);
         }
 
         return (link.Provider, Wire) switch
         {
             (ProberType.DivingFish, true) => new DivingFishSnapshotSource(
-                new DivingFishDataSession(DivingFish, identity, Handler), new StubNormalizer()),
+                new DivingFishDataSession(DivingFish, identity, Handler, timeout), new StubNormalizer()),
             (ProberType.Lxns, true) => new LxnsSnapshotSource(
-                new LxnsDataSession(Lxns, identity, Handler), new StubNormalizer()),
+                new LxnsDataSession(Lxns, identity, Handler, timeout), new StubNormalizer()),
             (ProberType.DivingFish, false) => upstream.DivingFish,
             _ => upstream.Lxns,
         };
@@ -112,6 +118,7 @@ public sealed class SwitchSourceFactory(ProviderAuthorizerResolver authorizers, 
     {
         Wire = false;
         Handler = null;
+        Timeout = null;
     }
 }
 

@@ -4,7 +4,8 @@ namespace Lemonkuma.Prober.Lxns;
 
 public abstract class LxnsDataClient : LxnsClient
 {
-    protected LxnsDataClient(string name, string token, HttpMessageHandler? handler = null) : base(handler) =>
+    protected LxnsDataClient(string name, string token, HttpMessageHandler? handler = null,
+        TimeSpan? timeout = null) : base(handler, timeout) =>
         _httpClient.DefaultRequestHeaders.TryAddWithoutValidation(name, token);
 
     protected new async Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default)

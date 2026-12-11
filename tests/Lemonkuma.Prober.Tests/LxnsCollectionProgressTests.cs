@@ -42,6 +42,21 @@ public class LxnsCollectionProgressTests
         Assert.Equal("/api/v0/maimai/player/42/plate/7", Assert.Single(handler.Requests).Path);
     }
 
+    [Theory]
+    [InlineData(99)]
+    [InlineData(-1)]
+    public async Task UnknownCollectionTypesNeverHitTheWire(int raw)
+    {
+        RecordingHandler handler = new();
+        LxnsDeveloperClient client = new("token", handler);
+
+        ArgumentOutOfRangeException exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => client.GetCollectionProgressAsync<Collection>(1, (CollectionType)raw, 7));
+
+        Assert.Empty(handler.Requests);
+        Assert.Equal((CollectionType)raw, exception.ActualValue);
+    }
+
     [Fact]
     public async Task PlayerWrappersCoverEveryType()
     {

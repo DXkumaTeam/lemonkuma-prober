@@ -84,9 +84,16 @@ public class LxnsDeveloperClient(string token, HttpMessageHandler? handler = nul
     /// <summary>Progress toward one catalog item; the item itself comes back as the typed model.</summary>
     public async Task<TCollection> GetCollectionProgressAsync<TCollection>(long friendCode,
         CollectionType type, int id, CancellationToken cancellationToken = default)
-        where TCollection : Collection =>
-        await GetAsync<TCollection>(
+        where TCollection : Collection
+    {
+        if (!Enum.IsDefined(type))
+        {
+            throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown collection type.");
+        }
+
+        return await GetAsync<TCollection>(
             $"/api/v0/maimai/player/{friendCode}/{type.ToString().ToLowerInvariant()}/{id}", cancellationToken);
+    }
 
     public async Task<NamePlate> GetNamePlateProgressAsync(long friendCode, int id,
         CancellationToken cancellationToken = default) =>

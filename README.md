@@ -4,7 +4,7 @@ maimai DX 的独立数据源（Prober）：以 OAuth 2.1 授权服务器承接�
 拉取与推送数据，对外提供 REST 与内嵌 MCP。生态定位与边界见 [CONTEXT.md](CONTEXT.md) 与 `docs/adr/`。
 
 - REST 数据面：`/players/**`，错误体统一为 `{code,message,request_id,details?}`。
-- 授权服务器：`/oauth/**`、`/.well-known/*`、`/console`。
+- 授权服务器：`/oauth/**`、`/.well-known/*`；浏览器页面由独立前端仓提供（ADR-0009）。
 - MCP：`/mcp`（与 REST 共用同一套 Bearer 校验与 scope）。
 - 健康检查：`/health`（含数据库）。
 
@@ -55,11 +55,16 @@ docker compose up --build
 ### 反向代理与子路径
 
 应用可挂在域名根，也可挂在前缀下（如 `/v1`）。挂前缀时设置 `Hosting__PathBase=/v1` 与
-`OAuth__Issuer=https://<域名>/v1`，页面链接、发现文档与 OpenAPI 都会带上它。代理要转发
+`OAuth__Issuer=https://<域名>/v1`，前端页面地址、发现文档与 OpenAPI 都会带上它。代理要转发
 `X-Forwarded-Proto`/`Host`/`Prefix`；`X-Forwarded-*` 默认只信任回环来源，代理在别的容器或机器时
 设 `Hosting__TrustAnyProxy=true`（此时应用端口不要直接暴露）。nginx 例：
 
 ```nginx
+# 前端页面（静态构建产物放于 /srv/lemonkuma-frontend/v1/）；SPA 路由回落到 index.html。
+location ~ ^/v1/(authorize|device|console|bind)(/|$) {
+    root /srv/lemonkuma-frontend;
+    try_files $uri /v1/index.html;
+}
 location /v1/ {
     proxy_pass http://app:8080/v1/;
     proxy_set_header X-Forwarded-Proto $scheme;
@@ -74,6 +79,7 @@ location /.well-known/ {
 }
 ```
 
+`/api/*` 与 `/oauth/*` 落在 `/v1/` 之下由应用处理；`Hosting__FrontendBaseUrl` 缺省即发行人地址。
 OpenAPI 与发现文档在 `https://<域名>/v1/openapi.json`、`https://<域名>/v1/.well-known/…`；
 容器内的 `/health` 探针不受影响。
 

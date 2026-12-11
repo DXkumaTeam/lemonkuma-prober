@@ -49,20 +49,20 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
         client.DefaultRequestHeaders.Remove("X-Kuma-User");
         client.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
 
-        List<KeyValuePair<string, string>> form =
-        [
-            new("response_type", "code"),
-            new("decision", "approve"),
-            new("client_id", app.ClientId),
-            new("redirect_uri", "https://app.example/callback"),
-            new("state", "st"),
-            new("code_challenge", Challenge(verifier)),
-            new("scope", string.Join(' ', scopes.Select(ScopeWire.ToWire))),
-        ];
-        form.AddRange(scopes.Select(x => new KeyValuePair<string, string>("granted", ScopeWire.ToWire(x))));
-        HttpResponseMessage consent = await client.PostAsync("/oauth/authorize", new FormUrlEncodedContent(form));
+        HttpResponseMessage consent = await client.PostAsJsonAsync("/api/authorize", new
+        {
+            responseType = "code",
+            decision = "approve",
+            clientId = app.ClientId,
+            redirectUri = "https://app.example/callback",
+            state = "st",
+            codeChallenge = Challenge(verifier),
+            scope = string.Join(' ', scopes.Select(ScopeWire.ToWire)),
+            granted = scopes.Select(ScopeWire.ToWire),
+        });
+        using JsonDocument consentDocument = JsonDocument.Parse(await consent.Content.ReadAsStringAsync());
         string code = Microsoft.AspNetCore.WebUtilities.QueryHelpers
-            .ParseQuery(consent.Headers.Location!.Query)["code"]!;
+            .ParseQuery(new Uri(consentDocument.RootElement.GetProperty("redirect").GetString()!).Query)["code"]!;
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{app.ClientId}:secret")));

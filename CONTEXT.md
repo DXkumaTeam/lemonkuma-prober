@@ -77,8 +77,8 @@ _Avoid_: 与 bot 本地的 `allow_other` 开关混同；把掩码说成 404。
 _Avoid_: 当成长期的第二种授权方式；与 `lpt_` Personal Token 混用。
 
 **应用控制台（Console）**:
-登录用户管理自己应用的 HTML 面：登记、改 scope/回调、重建 secret（只显示一次）、删除并撤销授权。只读 scope 自动通过。
-_Avoid_: 当成玩家个人设置页。
+登录用户管理自己应用的界面（前端仓 `/console`，后端 `/api/apps` JSON API）：登记、改 scope/回调、重建 secret（只显示一次）、删除并撤销授权。只读 scope 自动通过。
+_Avoid_: 当成玩家个人设置页；把 HTML 再写回后端。
 
 **审核（Review）**:
 含 `records.write` 或 `sync.trigger` 的应用停在 `Pending`，由 `OAuth:AdminUsers` 里的人在控制台通过或拒绝；审核通过前授权页拿不到写 scope。

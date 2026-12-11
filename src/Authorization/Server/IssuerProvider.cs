@@ -11,5 +11,5 @@ public interface IIssuerProvider
 public sealed class IssuerProvider(IOptions<OAuthOptions> options) : IIssuerProvider
 {
     public string Get(HttpRequest request) =>
-        options.Value.Issuer ?? $"{request.Scheme}://{request.Host}";
+        options.Value.Issuer ?? $"{request.Scheme}://{request.Host}{request.PathBase}";
 }

@@ -143,27 +143,33 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         Scope[] scopes, string state = "st", string? nonce = null, string? challenge = null)
     {
         AsUser(client, user);
-        List<KeyValuePair<string, string>> pairs =
-        [
-            new("response_type", "code"),
-            new("decision", "approve"),
-            new("client_id", app.ClientId),
-            new("redirect_uri", "https://app.example/callback"),
-            new("state", state),
-            new("code_challenge", challenge ?? Challenge(verifier)),
-            new("nonce", nonce ?? ""),
-            new("scope", string.Join(' ', scopes.Select(ScopeWire.ToWire))),
-        ];
-        pairs.AddRange(scopes.Select(x => new KeyValuePair<string, string>("granted", ScopeWire.ToWire(x))));
-
-        return await client.PostAsync("/oauth/authorize", new FormUrlEncodedContent(pairs));
+        return await client.PostAsJsonAsync("/api/authorize", new
+        {
+            responseType = "code",
+            decision = "approve",
+            clientId = app.ClientId,
+            redirectUri = "https://app.example/callback",
+            state,
+            codeChallenge = challenge ?? Challenge(verifier),
+            nonce = nonce ?? "",
+            scope = string.Join(' ', scopes.Select(ScopeWire.ToWire)),
+            granted = scopes.Select(ScopeWire.ToWire),
+        });
     }
 
-    private static string CodeFrom(HttpResponseMessage response)
+    private static async Task<string> CodeFromAsync(HttpResponseMessage response)
     {
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        string location = response.Headers.Location!.ToString();
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        string location = document.RootElement.GetProperty("redirect").GetString()!;
         return Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(location).Query)["code"]!;
+    }
+
+    private static async Task<string> RedirectFromAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.GetProperty("redirect").GetString()!;
     }
 
     private static async Task<Dictionary<string, JsonElement>> TokenAsync(HttpClient client, string clientId,
@@ -213,6 +219,8 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         Assert.Equal("S256", methods[0].GetString());
         Assert.Contains("on-behalf-of", document.RootElement.GetProperty("grant_types_supported").ToString());
         Assert.Equal(OAuthFactory.Issuer, document.RootElement.GetProperty("issuer").GetString());
+        Assert.Equal(OAuthFactory.Issuer + "/authorize",
+            document.RootElement.GetProperty("authorization_endpoint").GetString());
     }
 
     [Fact]
@@ -227,7 +235,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
 
         HttpResponseMessage consent = await AuthorizeAsync(client, user, app, verifier,
             [Scope.ProfileRead, Scope.RecordsRead], nonce: "nonce-1");
-        string code = CodeFrom(consent);
+        string code = await CodeFromAsync(consent);
 
         Dictionary<string, JsonElement> token = await TokenAsync(client, app.ClientId, secret, new()
         {
@@ -260,27 +268,32 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         User user = await factory.CreateUserAsync("bob");
         AsUser(client, user);
 
-        Dictionary<string, string> form = new()
+        object Body(string state, string challenge) => new
         {
-            ["response_type"] = "code",
-            ["decision"] = "approve",
-            ["client_id"] = app.ClientId,
-            ["redirect_uri"] = "https://app.example/callback",
-            ["state"] = "st",
-            ["code_challenge"] = Challenge(NewVerifier()),
-            ["scope"] = ScopeWire.ProfileRead,
-            ["granted"] = ScopeWire.ProfileRead,
+            responseType = "code",
+            decision = "approve",
+            clientId = app.ClientId,
+            redirectUri = "https://app.example/callback",
+            state,
+            codeChallenge = challenge,
+            scope = ScopeWire.ProfileRead,
+            granted = new[] { ScopeWire.ProfileRead },
         };
 
-        form["state"] = "";
-        HttpResponseMessage noState = await client.PostAsync("/oauth/authorize", new FormUrlEncodedContent(form));
-        Assert.Contains("error=invalid_request", noState.Headers.Location!.ToString());
+        static async Task<string> RedirectOfAsync(HttpResponseMessage response)
+        {
+            using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return document.RootElement.GetProperty("redirect").GetString()!;
+        }
 
-        form["state"] = "st";
-        form["code_challenge"] = "";
-        HttpResponseMessage noChallenge = await client.PostAsync("/oauth/authorize", new FormUrlEncodedContent(form));
-        Assert.Contains("error=invalid_request", noChallenge.Headers.Location!.ToString());
-        Assert.Contains("state=st", noChallenge.Headers.Location!.ToString());
+        HttpResponseMessage noState = await client.PostAsJsonAsync("/api/authorize",
+            Body("", Challenge(NewVerifier())));
+        Assert.Contains("error=invalid_request", await RedirectOfAsync(noState));
+
+        HttpResponseMessage noChallenge = await client.PostAsJsonAsync("/api/authorize", Body("st", ""));
+        string location = await RedirectOfAsync(noChallenge);
+        Assert.Contains("error=invalid_request", location);
+        Assert.Contains("state=st", location);
     }
 
     [Fact]
@@ -292,7 +305,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
             Scope.ProfileRead);
         User user = await factory.CreateUserAsync("carol");
 
-        string code = CodeFrom(await AuthorizeAsync(client, user, app, NewVerifier(), [Scope.ProfileRead]));
+        string code = await CodeFromAsync(await AuthorizeAsync(client, user, app, NewVerifier(), [Scope.ProfileRead]));
         Dictionary<string, JsonElement> token = await TokenAsync(client, app.ClientId, secret, new()
         {
             ["grant_type"] = "authorization_code",
@@ -313,7 +326,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
             Scope.ProfileRead);
         User user = await factory.CreateUserAsync("dave");
         string verifier = NewVerifier();
-        string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
+        string code = await CodeFromAsync(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
 
         Dictionary<string, string> redemption = new()
         {
@@ -348,7 +361,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
             Scope.ProfileRead);
         User user = await factory.CreateUserAsync("erin");
         string verifier = NewVerifier();
-        string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
+        string code = await CodeFromAsync(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
         Dictionary<string, JsonElement> first = await TokenAsync(client, app.ClientId, secret, new()
         {
             ["grant_type"] = "authorization_code",
@@ -398,6 +411,8 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         using JsonDocument document = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
         string deviceCode = document.RootElement.GetProperty("device_code").GetString()!;
         string userCode = document.RootElement.GetProperty("user_code").GetString()!;
+        Assert.Equal(OAuthFactory.Issuer + "/device",
+            document.RootElement.GetProperty("verification_uri").GetString());
 
         Dictionary<string, JsonElement> pending = await TokenAsync(client, app.ClientId, secret, new()
         {
@@ -414,13 +429,12 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         Assert.Equal("slow_down", fast["error"].GetString());
 
         AsUser(client, user);
-        HttpResponseMessage approve = await client.PostAsync("/oauth/device", new FormUrlEncodedContent(
-            new Dictionary<string, string>
-            {
-                ["user_code"] = userCode,
-                ["decision"] = "approve",
-                ["granted"] = ScopeWire.ProfileRead,
-            }));
+        HttpResponseMessage approve = await client.PostAsJsonAsync("/api/device", new
+        {
+            userCode,
+            decision = "approve",
+            granted = new[] { ScopeWire.ProfileRead },
+        });
         Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
 
         factory.Clock.Advance(TimeSpan.FromSeconds(20));
@@ -507,7 +521,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         Assert.Equal("consent_required", unknown["error"].GetString());
 
         string verifier = NewVerifier();
-        string code = CodeFrom(await AuthorizeAsync(client, user, secretApp, verifier, [Scope.ProfileRead]));
+        string code = await CodeFromAsync(await AuthorizeAsync(client, user, secretApp, verifier, [Scope.ProfileRead]));
         await TokenAsync(client, secretApp.ClientId, secret, new()
         {
             ["grant_type"] = "authorization_code",
@@ -558,7 +572,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         User user = await factory.CreateUserAsync("heidi");
         string verifier = NewVerifier();
 
-        string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier,
+        string code = await CodeFromAsync(await AuthorizeAsync(client, user, app, verifier,
             [Scope.RecordsRead, Scope.RecordsWrite]));
         Dictionary<string, JsonElement> token = await TokenAsync(client, app.ClientId, secret, new()
         {
@@ -579,13 +593,13 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         string verifier2 = NewVerifier();
         HttpResponseMessage second = await AuthorizeAsync(client, user, app, verifier2,
             [Scope.RecordsRead, Scope.RecordsWrite]);
-        if (second.StatusCode != HttpStatusCode.Redirect)
+        if (second.StatusCode != HttpStatusCode.OK)
         {
             string failureBody = (await second.Content.ReadAsStringAsync()).Replace('\n', ' ');
             Assert.Fail(second.StatusCode + " " + failureBody[..Math.Min(800, failureBody.Length)]);
         }
 
-        string code2 = CodeFrom(second);
+        string code2 = await CodeFromAsync(second);
         Dictionary<string, JsonElement> approved = await TokenAsync(client, app.ClientId, secret, new()
         {
             ["grant_type"] = "authorization_code",
@@ -606,7 +620,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
             Scope.ProfileRead);
         User user = await factory.CreateUserAsync("ivan");
         string verifier = NewVerifier();
-        string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
+        string code = await CodeFromAsync(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
         Dictionary<string, JsonElement> token = await TokenAsync(client, app.ClientId, secret, new()
         {
             ["grant_type"] = "authorization_code",
@@ -635,6 +649,38 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
     }
 
     [Fact]
+    public async Task DenyAndAnEmptyChoiceLandOnTheRedirect()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, _) = await CreateAppAsync(client, DeploymentKind.Public, ReviewState.Approved,
+            Scope.ProfileRead, Scope.RecordsRead);
+        User user = await factory.CreateUserAsync("deny");
+        AsUser(client, user);
+
+        object Body(string decision, string[] granted) => new
+        {
+            responseType = "code",
+            decision,
+            clientId = app.ClientId,
+            redirectUri = "https://app.example/callback",
+            state = "st",
+            codeChallenge = Challenge(NewVerifier()),
+            scope = ScopeWire.ProfileRead + " " + ScopeWire.RecordsRead,
+            granted,
+        };
+
+        string denied = await RedirectFromAsync(
+            await client.PostAsJsonAsync("/api/authorize", Body("deny", [])));
+        Assert.Contains("error=access_denied", denied);
+        Assert.Contains("state=st", denied);
+
+        string empty = await RedirectFromAsync(
+            await client.PostAsJsonAsync("/api/authorize", Body("approve", [])));
+        Assert.Contains("error=invalid_scope", empty);
+    }
+
+    [Fact]
     public async Task ConsentPageShowsTheAppAndRejectsUnregisteredRedirect()
     {
         factory.ResetDatabase();
@@ -646,15 +692,16 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         string query = $"?response_type=code&client_id={app.ClientId}&redirect_uri=" +
             Uri.EscapeDataString("https://app.example/callback") +
             $"&state=st&code_challenge={Challenge(NewVerifier())}&scope={ScopeWire.ProfileRead}";
-        HttpResponseMessage page = await client.GetAsync("/oauth/authorize" + query);
+        HttpResponseMessage page = await client.GetAsync("/api/authorize" + query);
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        string html = await page.Content.ReadAsStringAsync();
-        Assert.Contains("测试应用", html);
-        Assert.Contains("描述&lt;script&gt;", html);
+        string body = await page.Content.ReadAsStringAsync();
+        Assert.Contains("测试应用", body);
+        Assert.Contains("描述<script>", body);
 
         HttpResponseMessage badRedirect = await client.GetAsync(
-            $"/oauth/authorize?response_type=code&client_id={app.ClientId}&redirect_uri=https%3A%2F%2Fevil.example");
+            $"/api/authorize?response_type=code&client_id={app.ClientId}&redirect_uri=https%3A%2F%2Fevil.example");
         Assert.Equal(HttpStatusCode.BadRequest, badRedirect.StatusCode);
+        Assert.Contains("invalid_request", await badRedirect.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -670,14 +717,12 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
 
         User fiftieth = await factory.CreateUserAsync("fiftieth");
         HttpResponseMessage allowed = await AuthorizeAsync(client, fiftieth, app, NewVerifier(), [Scope.ProfileRead]);
-        Assert.Equal(HttpStatusCode.Redirect, allowed.StatusCode);
         Assert.True(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(
-            allowed.Headers.Location!.ToString()).Query).ContainsKey("code"));
+            await RedirectFromAsync(allowed)).Query).ContainsKey("code"));
 
         User fiftyFirst = await factory.CreateUserAsync("fifty-first");
         HttpResponseMessage refused = await AuthorizeAsync(client, fiftyFirst, app, NewVerifier(), [Scope.ProfileRead]);
-        Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
-        Uri location = refused.Headers.Location!;
+        Uri location = new(await RedirectFromAsync(refused));
         Dictionary<string, Microsoft.Extensions.Primitives.StringValues> error =
             Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(location.Query);
         Assert.Equal(OAuthError.AccessDenied, error["error"].ToString());
@@ -688,7 +733,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpResponseMessage stillRefused = await AuthorizeAsync(client, fiftyFirst, app, NewVerifier(),
             [Scope.ProfileRead]);
         Assert.Equal(OAuthError.AccessDenied, Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
-            stillRefused.Headers.Location!.Query)["error"].ToString());
+            new Uri(await RedirectFromAsync(stillRefused)).Query)["error"].ToString());
 
         using (IServiceScope scope = factory.Services.CreateScope())
         {
@@ -702,7 +747,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpResponseMessage afterRevoke = await AuthorizeAsync(client, fiftyFirst, app, NewVerifier(),
             [Scope.ProfileRead]);
         Assert.True(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
-            afterRevoke.Headers.Location!.Query).ContainsKey("code"));
+            new Uri(await RedirectFromAsync(afterRevoke)).Query).ContainsKey("code"));
 
         // Review lifts the cap entirely.
         using (IServiceScope scope = factory.Services.CreateScope())
@@ -717,7 +762,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpResponseMessage approvedApp = await AuthorizeAsync(client, fiftySecond, app, NewVerifier(),
             [Scope.ProfileRead]);
         Assert.True(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
-            approvedApp.Headers.Location!.Query).ContainsKey("code"));
+            new Uri(await RedirectFromAsync(approvedApp)).Query).ContainsKey("code"));
     }
 
     [Fact]
@@ -736,7 +781,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpResponseMessage refused = await AuthorizeAsync(client, returning, app, NewVerifier(),
             [Scope.ProfileRead]);
         Assert.Equal(OAuthError.AccessDenied, Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
-            refused.Headers.Location!.Query)["error"].ToString());
+            new Uri(await RedirectFromAsync(refused)).Query)["error"].ToString());
 
         // Freeing one live slot lets the revoked row come back.
         using (IServiceScope scope = factory.Services.CreateScope())
@@ -751,7 +796,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpResponseMessage allowed = await AuthorizeAsync(client, returning, app, NewVerifier(),
             [Scope.ProfileRead]);
         Assert.True(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
-            allowed.Headers.Location!.Query).ContainsKey("code"));
+            new Uri(await RedirectFromAsync(allowed)).Query).ContainsKey("code"));
     }
 
     [Fact]
@@ -784,16 +829,15 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
 
         User user = await factory.CreateUserAsync("blocked");
         AsUser(client, user);
-        List<KeyValuePair<string, string>> approval =
-        [
-            new("user_code", firstUserCode),
-            new("decision", "approve"),
-            new("granted", ScopeWire.ProfileRead),
-        ];
 
-        HttpResponseMessage refused = await client.PostAsync("/oauth/device", new FormUrlEncodedContent(approval));
+        HttpResponseMessage refused = await client.PostAsJsonAsync("/api/device", new
+        {
+            userCode = firstUserCode,
+            decision = "approve",
+            granted = new[] { ScopeWire.ProfileRead },
+        });
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-        Assert.Contains("授权失败", await refused.Content.ReadAsStringAsync());
+        Assert.Contains("50 authorized users", await refused.Content.ReadAsStringAsync());
 
         client.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(
             Encoding.UTF8.GetBytes($"{app.ClientId}:{secret}")));
@@ -814,13 +858,12 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         }
 
         (string secondCode, string secondUserCode) = await StartAsync();
-        HttpResponseMessage allowed = await client.PostAsync("/oauth/device", new FormUrlEncodedContent(
-            new Dictionary<string, string>
-            {
-                ["user_code"] = secondUserCode,
-                ["decision"] = "approve",
-                ["granted"] = ScopeWire.ProfileRead,
-            }));
+        HttpResponseMessage allowed = await client.PostAsJsonAsync("/api/device", new
+        {
+            userCode = secondUserCode,
+            decision = "approve",
+            granted = new[] { ScopeWire.ProfileRead },
+        });
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
         Assert.False(string.IsNullOrEmpty(secondCode));
     }
@@ -847,13 +890,12 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         string userCode = started.RootElement.GetProperty("user_code").GetString()!;
 
         AsUser(client, user);
-        HttpResponseMessage approve = await client.PostAsync("/oauth/device", new FormUrlEncodedContent(
-            new Dictionary<string, string>
-            {
-                ["user_code"] = userCode,
-                ["decision"] = "approve",
-                ["granted"] = ScopeWire.ProfileRead,
-            }));
+        HttpResponseMessage approve = await client.PostAsJsonAsync("/api/device", new
+        {
+            userCode,
+            decision = "approve",
+            granted = new[] { ScopeWire.ProfileRead },
+        });
         Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
         client.DefaultRequestHeaders.Remove("X-Kuma-User");
         return (app, secret, user, subjectRef);

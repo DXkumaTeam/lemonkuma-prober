@@ -28,3 +28,7 @@ scope 如下，读权限登记后自动批准，写权限人工审核：`profile
 ## Addendum: application console and review (#12)
 
 Self-service registration is a server-rendered `/console`: the logged-in user creates and edits their own applications (name ≤20 characters, description ≤100, optional homepage, deployment kind, at most ten http(s) redirect URIs) and picks scopes. Read-only scope sets are approved immediately; any app holding `records.write` or `sync.trigger` stays `Pending` until a name in `OAuth:AdminUsers` approves it in the same console. A confidential client's secret is shown once (stored hashed); rebuilding it makes the old secret answer `invalid_client`, and deleting the app cascades its authorizations away. Ownership is currently "holds an authorization row for the app", which matches the placeholder login but should become an explicit owner column once a real login lands.
+
+## Addendum: pages move to a separate frontend (ADR-0009)
+
+The console, consent page and device page are no longer server-rendered. The backend keeps only JSON APIs (`/api/authorize`, `/api/device`, `/api/apps`) and the OAuth protocol endpoints; the public page paths `/authorize`, `/device`, `/console`, `/bind` belong to the frontend repo. See ADR-0009 and `docs/frontend-contract.md`.

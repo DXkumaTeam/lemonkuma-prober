@@ -7,53 +7,44 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
+using System.Text.Json;
 using Xunit;
-using PersistenceAuthorization = Lemonkuma.Prober.Persistence.Authorization;
 using User = Lemonkuma.Prober.Persistence.User;
 
 namespace Lemonkuma.Prober.Tests;
 
-public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<OAuthFactory>
+public sealed class ConsoleTests(OAuthFactory factory) : IClassFixture<OAuthFactory>
 {
-    [GeneratedRegex("lk_[A-Za-z0-9_-]+")]
-    private static partial Regex ClientIdPattern();
-
-    [GeneratedRegex("id=\"client-secret\">([^<]+)<")]
-    private static partial Regex SecretPattern();
-
     private static void AsUser(HttpClient client, User user)
     {
         client.DefaultRequestHeaders.Remove("X-Kuma-User");
         client.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
     }
 
-    private async Task<(HttpResponseMessage Response, string Html)> CreateAppAsync(HttpClient client,
-        string name, string kind, params string[] scopes)
-    {
-        List<KeyValuePair<string, string>> pairs =
-        [
-            new("name", name),
-            new("description", "控制台描述"),
-            new("homepage", ""),
-            new("deployment_kind", kind),
-            new("redirect_uris", "https://app.example/callback"),
-        ];
-        pairs.AddRange(scopes.Select(x => new KeyValuePair<string, string>("scope", x)));
+    private static async Task<JsonDocument> ReadAsync(HttpResponseMessage response) =>
+        JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
-        HttpResponseMessage response = await client.PostAsync("/console/apps",
-            new FormUrlEncodedContent(pairs));
-        return (response, await response.Content.ReadAsStringAsync());
-    }
+    private async Task<HttpResponseMessage> CreateAppAsync(HttpClient client, string name, string kind,
+        params string[] scopes) =>
+        await client.PostAsJsonAsync("/api/apps", new
+        {
+            name,
+            description = "控制台描述",
+            homepage = "",
+            deploymentKind = kind,
+            redirectUris = new[] { "https://app.example/callback" },
+            scopes,
+        });
 
     private static async Task<HttpResponseMessage> AuthorizeAsync(HttpClient client, string clientId,
         string scope)
     {
         string verifier = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
         string challenge = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-        string url = "/oauth/authorize?response_type=code&state=st&client_id=" + Uri.EscapeDataString(clientId) +
+        string url = "/api/authorize?response_type=code&state=st&client_id=" + Uri.EscapeDataString(clientId) +
             "&redirect_uri=" + Uri.EscapeDataString("https://app.example/callback") +
             "&code_challenge=" + challenge + "&scope=" + Uri.EscapeDataString(scope);
         return await client.GetAsync(url);
@@ -63,12 +54,11 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
     public async Task ConsoleNeedsLogin()
     {
         factory.ResetDatabase();
-        HttpResponseMessage response = await factory.NewClient().GetAsync("/console");
+        HttpResponseMessage response = await factory.NewClient().GetAsync("/api/apps");
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        using JsonDocument document = await ReadAsync(response);
+        Assert.Equal("请先登录。", document.RootElement.GetProperty("error").GetString());
     }
-
-    private static string AppId(string html) =>
-        Regex.Match(html, "/console/apps/([0-9a-f-]+)/").Groups[1].Value;
 
     [Fact]
     public async Task CreationShowsTheSecretOnceAndTheConsentPageShowsTheApp()
@@ -78,25 +68,40 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
         HttpClient client = factory.NewClient();
         AsUser(client, owner);
 
-        (HttpResponseMessage response, string html) = await CreateAppAsync(client, "只读应用", "Confidential",
+        HttpResponseMessage response = await CreateAppAsync(client, "只读应用", "Confidential",
             ScopeWire.ProfileRead);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        string clientId = ClientIdPattern().Match(html).Value;
-        string secret = SecretPattern().Match(html).Groups[1].Value;
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        string clientId;
+        string secret;
+        Guid appId;
+        using (JsonDocument document = await ReadAsync(response))
+        {
+            clientId = document.RootElement.GetProperty("clientId").GetString()!;
+            secret = document.RootElement.GetProperty("secret").GetString()!;
+            appId = document.RootElement.GetProperty("id").GetGuid();
+            Assert.Equal("Approved", document.RootElement.GetProperty("reviewState").GetString());
+        }
+
         Assert.NotEmpty(clientId);
         Assert.NotEmpty(secret);
 
-        HttpResponseMessage edit = await client.GetAsync($"/console/apps/{AppId(html)}");
+        HttpResponseMessage edit = await client.GetAsync($"/api/apps/{appId}");
         Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
-        Assert.DoesNotContain("id=\"client-secret\"", await edit.Content.ReadAsStringAsync());
+        using (JsonDocument document = await ReadAsync(edit))
+        {
+            Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("secret").ValueKind);
+        }
 
         HttpResponseMessage consent = await AuthorizeAsync(client, clientId, ScopeWire.ProfileRead);
-        string body = await consent.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.OK, consent.StatusCode);
-        Assert.Contains("只读应用", body);
-        Assert.Contains("控制台描述", body);
-        Assert.Contains(clientId, body);
+        using (JsonDocument document = await ReadAsync(consent))
+        {
+            Assert.Equal("只读应用", document.RootElement.GetProperty("app").GetProperty("name").GetString());
+            Assert.Equal("控制台描述",
+                document.RootElement.GetProperty("app").GetProperty("description").GetString());
+            Assert.Equal(ScopeWire.ProfileRead, document.RootElement.GetProperty("scope")[0].GetString());
+        }
 
         using IServiceScope scope = factory.Services.CreateScope();
         ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
@@ -115,25 +120,38 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
         HttpClient client = factory.NewClient();
         AsUser(client, owner);
 
-        (_, string html) = await CreateAppAsync(client, "写应用", "Confidential",
+        HttpResponseMessage created = await CreateAppAsync(client, "写应用", "Confidential",
             ScopeWire.ProfileRead, ScopeWire.RecordsWrite);
-        string clientId = ClientIdPattern().Match(html).Value;
-        string appId = AppId(html);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        string clientId;
+        Guid appId;
+        using (JsonDocument document = await ReadAsync(created))
+        {
+            clientId = document.RootElement.GetProperty("clientId").GetString()!;
+            appId = document.RootElement.GetProperty("id").GetGuid();
+            Assert.Equal("Pending", document.RootElement.GetProperty("reviewState").GetString());
+        }
 
-        string before = await (await AuthorizeAsync(client, clientId,
-            ScopeWire.ProfileRead + " " + ScopeWire.RecordsWrite)).Content.ReadAsStringAsync();
-        Assert.Contains("value=\"profile.read\"", before);
-        Assert.DoesNotContain("value=\"records.write\"", before);
+        using (JsonDocument before = await ReadAsync(await AuthorizeAsync(client, clientId,
+            ScopeWire.ProfileRead + " " + ScopeWire.RecordsWrite)))
+        {
+            string[] scopes = [.. before.RootElement.GetProperty("scope").EnumerateArray()
+                .Select(x => x.GetString()!)];
+            Assert.Contains(ScopeWire.ProfileRead, scopes);
+            Assert.DoesNotContain(ScopeWire.RecordsWrite, scopes);
+        }
 
         HttpClient adminClient = factory.NewClient();
         AsUser(adminClient, admin);
-        HttpResponseMessage approve = await adminClient.PostAsync($"/console/apps/{appId}/review",
-            new FormUrlEncodedContent(new Dictionary<string, string> { ["decision"] = "approve" }));
-        Assert.Equal(HttpStatusCode.Redirect, approve.StatusCode);
+        HttpResponseMessage approve = await adminClient.PostAsJsonAsync($"/api/apps/{appId}/review",
+            new { decision = "approve" });
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
 
-        string after = await (await AuthorizeAsync(client, clientId,
-            ScopeWire.ProfileRead + " " + ScopeWire.RecordsWrite)).Content.ReadAsStringAsync();
-        Assert.Contains("value=\"records.write\"", after);
+        using JsonDocument after = await ReadAsync(await AuthorizeAsync(client, clientId,
+            ScopeWire.ProfileRead + " " + ScopeWire.RecordsWrite));
+        string[] afterScopes = [.. after.RootElement.GetProperty("scope").EnumerateArray()
+            .Select(x => x.GetString()!)];
+        Assert.Contains(ScopeWire.RecordsWrite, afterScopes);
     }
 
     [Fact]
@@ -143,14 +161,28 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
         User owner = await factory.CreateUserAsync("console-rotate");
         HttpClient client = factory.NewClient();
         AsUser(client, owner);
-        (_, string html) = await CreateAppAsync(client, "换钥应用", "Confidential", ScopeWire.ProfileRead);
-        string clientId = ClientIdPattern().Match(html).Value;
-        string secret = SecretPattern().Match(html).Groups[1].Value;
-        string appId = AppId(html);
+        HttpResponseMessage created = await CreateAppAsync(client, "换钥应用", "Confidential",
+            ScopeWire.ProfileRead);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        string clientId;
+        string secret;
+        Guid appId;
+        using (JsonDocument document = await ReadAsync(created))
+        {
+            clientId = document.RootElement.GetProperty("clientId").GetString()!;
+            secret = document.RootElement.GetProperty("secret").GetString()!;
+            appId = document.RootElement.GetProperty("id").GetGuid();
+        }
 
-        HttpResponseMessage rotate = await client.PostAsync($"/console/apps/{appId}/secret",
-            new FormUrlEncodedContent([]));
-        string newSecret = SecretPattern().Match(await rotate.Content.ReadAsStringAsync()).Groups[1].Value;
+        HttpResponseMessage rotate = await client.PostAsync($"/api/apps/{appId}/secret",
+            new StringContent(""));
+        Assert.Equal(HttpStatusCode.OK, rotate.StatusCode);
+        string newSecret;
+        using (JsonDocument document = await ReadAsync(rotate))
+        {
+            newSecret = document.RootElement.GetProperty("secret").GetString()!;
+        }
+
         Assert.NotEmpty(newSecret);
         Assert.NotEqual(secret, newSecret);
 
@@ -175,13 +207,20 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
         User owner = await factory.CreateUserAsync("console-delete");
         HttpClient client = factory.NewClient();
         AsUser(client, owner);
-        (_, string html) = await CreateAppAsync(client, "删除应用", "Confidential", ScopeWire.ProfileRead);
-        string clientId = ClientIdPattern().Match(html).Value;
-        string appId = AppId(html);
+        HttpResponseMessage created = await CreateAppAsync(client, "删除应用", "Confidential",
+            ScopeWire.ProfileRead);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        string clientId;
+        Guid appId;
+        using (JsonDocument document = await ReadAsync(created))
+        {
+            clientId = document.RootElement.GetProperty("clientId").GetString()!;
+            appId = document.RootElement.GetProperty("id").GetGuid();
+        }
 
-        HttpResponseMessage deleted = await client.PostAsync($"/console/apps/{appId}/delete",
-            new FormUrlEncodedContent([]));
-        Assert.Equal(HttpStatusCode.Redirect, deleted.StatusCode);
+        HttpResponseMessage deleted = await client.PostAsync($"/api/apps/{appId}/delete",
+            new StringContent(""));
+        Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
 
         using IServiceScope check = factory.Services.CreateScope();
         ProberDbContext db = check.ServiceProvider.GetRequiredService<ProberDbContext>();
@@ -199,27 +238,31 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
         HttpClient client = factory.NewClient();
         AsUser(client, owner);
 
-        (HttpResponseMessage tooLong, _) = await CreateAppAsync(client, new string('名', 21), "Public");
+        HttpResponseMessage tooLong = await CreateAppAsync(client, new string('名', 21), "Public");
         Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
 
-        List<KeyValuePair<string, string>> many =
-        [
-            new("name", "多回调"),
-            new("deployment_kind", "Public"),
-            new("redirect_uris", string.Join('\n', Enumerable.Range(0, 11)
-                .Select(i => $"https://app.example/{i}"))),
-        ];
-
-        HttpResponseMessage eleven = await client.PostAsync("/console/apps", new FormUrlEncodedContent(many));
+        HttpResponseMessage eleven = await client.PostAsJsonAsync("/api/apps", new
+        {
+            name = "多回调",
+            deploymentKind = "Public",
+            redirectUris = Enumerable.Range(0, 11).Select(i => $"https://app.example/{i}"),
+            scopes = Array.Empty<string>(),
+        });
         Assert.Equal(HttpStatusCode.BadRequest, eleven.StatusCode);
 
-        (_, string html) = await CreateAppAsync(client, "归属应用", "Public", ScopeWire.ProfileRead);
-        string appId = AppId(html);
+        HttpResponseMessage created = await CreateAppAsync(client, "归属应用", "Public",
+            ScopeWire.ProfileRead);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Guid appId;
+        using (JsonDocument document = await ReadAsync(created))
+        {
+            appId = document.RootElement.GetProperty("id").GetGuid();
+        }
 
         HttpClient other = factory.NewClient();
         AsUser(other, stranger);
-        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/console/apps/{appId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/apps/{appId}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
-            (await other.PostAsync($"/console/apps/{appId}/delete", new FormUrlEncodedContent([]))).StatusCode);
+            (await other.PostAsync($"/api/apps/{appId}/delete", new StringContent(""))).StatusCode);
     }
 }

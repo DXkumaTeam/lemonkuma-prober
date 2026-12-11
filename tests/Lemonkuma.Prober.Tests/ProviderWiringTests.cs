@@ -243,7 +243,8 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
         }
 
         HttpResponseMessage callback = await client.GetAsync($"/oauth/callback/lxns?code=code-1&state={state}");
-        Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+        Assert.EndsWith("/bind?status=done", callback.Headers.Location!.ToString());
 
         using IServiceScope verifyScope = factory.Services.CreateScope();
         ProberDbContext context = verifyScope.ServiceProvider.GetRequiredService<ProberDbContext>();
@@ -254,8 +255,9 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
         Assert.NotNull(link.RefreshExpiresAt);
 
         // A second call with the same state is rejected: the binding session was consumed.
-        Assert.Equal(HttpStatusCode.BadRequest,
-            (await client.GetAsync($"/oauth/callback/lxns?code=code-1&state={state}")).StatusCode);
+        HttpResponseMessage replay = await client.GetAsync($"/oauth/callback/lxns?code=code-1&state={state}");
+        Assert.Equal(HttpStatusCode.Redirect, replay.StatusCode);
+        Assert.Contains("unknown_binding", replay.Headers.Location!.ToString());
     }
 
     [Fact]
@@ -264,8 +266,8 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         HttpResponseMessage response = await client.GetAsync("/oauth/callback/lxns?code=x&state=missing");
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("unknown_binding", await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Contains("unknown_binding", response.Headers.Location!.ToString());
     }
 
     [Fact]

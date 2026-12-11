@@ -23,9 +23,9 @@ dotnet ef database update --project src
 dotnet run --project src --urls http://localhost:8080
 ```
 
-当前是**占位登录**：除 OAuth 授权页外，后端把请求头 `X-Kuma-User`（用户 id 或显示名）当作登录态，
-浏览器访问 `/console`、`/oauth/device` 时需用扩展（如 ModHeader）注入同名头。接入真实登录前，
-用户行需要手工建：
+当前是**占位登录**：后端把请求头 `X-Kuma-User`（用户 id 或显示名）当作登录态。浏览器页面
+（`/authorize`、`/device`、`/console`、`/bind`）由独立前端仓提供，后端只出 JSON；前端未接入前可直接调
+`/api/authorize`、`/api/device`、`/api/apps` 并带同名头。接入真实登录前，用户行需要手工建：
 
 ```sql
 INSERT INTO "Users" ("Id", "DisplayName", "CreatedAt")
@@ -87,6 +87,7 @@ OpenAPI 与发现文档在 `https://<域名>/v1/openapi.json`、`https://<域名
 | `OAuth:Issuer` | 按请求推断 | 对外发行人地址；反向代理后必须显式设置，含子路径前缀 |
 | `Hosting:PathBase` | 空（域名根） | 反代挂载前缀，如 `/v1`；链接与发现文档会带上它 |
 | `Hosting:TrustAnyProxy` | `false` | 信任任意来源的 `X-Forwarded-*`；代理在回环地址外时设 `true` |
+| `Hosting:FrontendBaseUrl` | 同 `OAuth:Issuer` | 前端页面（`/authorize`、`/device`、`/console`、`/bind`）的基地址 |
 | `OAuth:AdminUsers` | 空 | 控制台里可批准/拒绝待审应用的用户名 |
 | `OAuth:ThirdPartyAppsEnabled` | `true` | 置 `false` 只留 Personal Token 自用 |
 | `OAuth:UnreviewedAuthorizedUserCap` | `50` | 未审核应用可绑定的用户上限（ADR-0006） |
@@ -106,8 +107,8 @@ OpenAPI 与发现文档在 `https://<域名>/v1/openapi.json`、`https://<域名
 OAuth__ThirdPartyAppsEnabled=false
 ```
 
-`/oauth/token` 的非 Personal Token 请求、`/oauth/device_authorization` 与授权页会被拒绝，`/console` 返回
-403 提示；已发出的 Personal Token 不受影响。
+`/oauth/token` 的非 Personal Token 请求、`/oauth/device_authorization` 与授权页会被拒绝，`/console` 前端与
+`/api/apps` 返回 403 提示；已发出的 Personal Token 不受影响。
 
 ## 测试
 

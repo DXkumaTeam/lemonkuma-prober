@@ -8,4 +8,10 @@ public sealed class HostingOptions
 
     /// <summary>Trust <c>X-Forwarded-*</c> from any peer; otherwise only loopback proxies are trusted.</summary>
     public bool TrustAnyProxy { get; set; }
+
+    /// <summary>
+    /// Base the browser-facing pages (consent, device, console) are served from; defaults to the
+    /// issuer base when the frontend shares it.
+    /// </summary>
+    public string? FrontendBaseUrl { get; set; }
 }

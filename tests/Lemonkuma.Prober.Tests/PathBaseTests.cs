@@ -18,7 +18,8 @@ public sealed class PathBaseFactory : OAuthFactory
             {
                 ["Hosting:PathBase"] = "/v1",
                 ["Hosting:TrustAnyProxy"] = "true",
-                ["OAuth:Issuer"] = "https://example.test/v1",
+                // Let the issuer be inferred so forwarded headers are exercised.
+                ["OAuth:Issuer"] = null,
             }));
     }
 }
@@ -29,49 +30,34 @@ public sealed class PathBaseTests(PathBaseFactory factory) : IClassFixture<PathB
         client.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
 
     [Fact]
-    public async Task TheSchemaAndDocumentedPathsLiveUnderThePrefix()
+    public async Task TheSchemaAndApiLiveUnderThePrefix()
     {
         factory.ResetDatabase();
+        User user = await factory.CreateUserAsync("path-owner");
         HttpClient client = factory.NewClient();
+        AsUser(client, user);
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/v1/openapi.json")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK,
-            (await client.GetAsync("/v1/.well-known/openid-configuration")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/v1/api/apps")).StatusCode);
     }
 
+    /// <summary>A proxy that strips the prefix must forward it; URLs still come out prefixed.</summary>
     [Fact]
-    public async Task ConsoleLinksCarryThePrefix()
+    public async Task ForwardedPrefixRebasesGeneratedUrls()
     {
         factory.ResetDatabase();
-        User user = await factory.CreateUserAsync("path-owner");
         HttpClient client = factory.NewClient();
-        AsUser(client, user);
 
-        HttpResponseMessage response = await client.GetAsync("/v1/console");
-        string html = await response.Content.ReadAsStringAsync();
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("href=\"/v1/console/apps/new\"", html);
-    }
-
-    /// <summary>A proxy that strips the prefix must forward it instead; links still rebase.</summary>
-    [Fact]
-    public async Task ForwardedPrefixRebasesAStrippedRequest()
-    {
-        factory.ResetDatabase();
-        User user = await factory.CreateUserAsync("path-owner");
-        HttpClient client = factory.NewClient();
-        AsUser(client, user);
-
-        HttpRequestMessage request = new(HttpMethod.Get, "/console");
+        HttpRequestMessage request = new(HttpMethod.Get, "/.well-known/oauth-authorization-server");
         request.Headers.Add("X-Forwarded-Prefix", "/v1");
         request.Headers.Add("X-Forwarded-Proto", "https");
         request.Headers.Add("X-Forwarded-Host", "example.test");
         HttpResponseMessage response = await client.SendAsync(request);
-        string html = await response.Content.ReadAsStringAsync();
+        string body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("href=\"/v1/console/apps/new\"", html);
+        Assert.Contains("\"issuer\":\"https://example.test/v1\"", body);
+        Assert.Contains("\"authorization_endpoint\":\"https://example.test/v1/authorize\"", body);
     }
 
     [Fact]
@@ -81,10 +67,8 @@ public sealed class PathBaseTests(PathBaseFactory factory) : IClassFixture<PathB
         HttpClient client = factory.NewClient();
 
         HttpResponseMessage response = await client.GetAsync("/.well-known/oauth-authorization-server/v1");
-        string body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("\"issuer\":\"https://example.test/v1\"", body);
         Assert.Equal(HttpStatusCode.NotFound,
             (await client.GetAsync("/.well-known/oauth-authorization-server/other")).StatusCode);
     }

@@ -31,6 +31,7 @@ public sealed class OAuthMetadataController(IIssuerProvider issuer, SigningKeySe
     private IActionResult Document(bool openid)
     {
         string baseUrl = issuer.Get(Request);
+        string frontend = hosting.Value.FrontendBaseUrl?.TrimEnd('/') ?? baseUrl;
         string[] grantTypes =
             ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code", "on-behalf-of"];
         string[] authMethods = ["client_secret_basic", "client_secret_post", "none"];
@@ -39,7 +40,7 @@ public sealed class OAuthMetadataController(IIssuerProvider issuer, SigningKeySe
             ? new
             {
                 issuer = baseUrl,
-                authorization_endpoint = $"{baseUrl}/oauth/authorize",
+                authorization_endpoint = $"{frontend}/authorize",
                 token_endpoint = $"{baseUrl}/oauth/token",
                 device_authorization_endpoint = $"{baseUrl}/oauth/device_authorization",
                 jwks_uri = $"{baseUrl}/.well-known/jwks.json",
@@ -56,7 +57,7 @@ public sealed class OAuthMetadataController(IIssuerProvider issuer, SigningKeySe
             : new
             {
                 issuer = baseUrl,
-                authorization_endpoint = $"{baseUrl}/oauth/authorize",
+                authorization_endpoint = $"{frontend}/authorize",
                 token_endpoint = $"{baseUrl}/oauth/token",
                 device_authorization_endpoint = $"{baseUrl}/oauth/device_authorization",
                 jwks_uri = $"{baseUrl}/.well-known/jwks.json",

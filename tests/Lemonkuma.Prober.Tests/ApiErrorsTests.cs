@@ -120,7 +120,7 @@ public sealed class PersonalOnlyApiTests(PersonalOnlyApiFactory factory)
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
 
-        HttpResponseMessage console = await client.GetAsync("/console");
+        HttpResponseMessage console = await client.GetAsync("/api/apps");
         Assert.Equal(HttpStatusCode.Forbidden, console.StatusCode);
         Assert.Contains("第三方应用已关闭", await console.Content.ReadAsStringAsync());
         Assert.Contains("openapi", await client.GetStringAsync("/openapi.json"));

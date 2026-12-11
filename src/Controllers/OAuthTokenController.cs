@@ -23,7 +23,8 @@ public sealed class OAuthTokenController(
     ICurrentUser currentUser,
     UserDirectory users,
     TimeProvider time,
-    IOptions<OAuthOptions> options) : ControllerBase
+    IOptions<OAuthOptions> options,
+    IOptions<HostingOptions> hosting) : ControllerBase
 {
     [HttpPost("/oauth/token")]
     public async Task<IActionResult> Token(CancellationToken cancellationToken)
@@ -104,7 +105,8 @@ public sealed class OAuthTokenController(
                     : UserDirectory.RefFor(app.ClientId, externalId);
             }
 
-            DeviceCodeCreation creation = devices.Create(app, granted, $"{baseUrl}/oauth/device",
+            string frontend = hosting.Value.FrontendBaseUrl?.TrimEnd('/') ?? baseUrl;
+            DeviceCodeCreation creation = devices.Create(app, granted, $"{frontend}/device",
                 form["binding_label"], subjectRef);
             context.DeviceCodes.Add(creation.Row);
             await context.SaveChangesAsync(cancellationToken);

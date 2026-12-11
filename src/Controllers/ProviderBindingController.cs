@@ -5,6 +5,7 @@ using Lemonkuma.Prober.Common;
 using Lemonkuma.Prober.DivingFish.Auth;
 using Lemonkuma.Prober.Lxns.Auth;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using PersistenceUser = Lemonkuma.Prober.Persistence.User;
 
 namespace Lemonkuma.Prober.Controllers;
@@ -15,7 +16,9 @@ public sealed class ProviderBindingController(
     ProviderAuthorizerResolver authorizers,
     PendingBindingStore pendingBindings,
     ProviderLinkStore store,
-    ICurrentUser currentUser) : ControllerBase
+    ICurrentUser currentUser,
+    IIssuerProvider issuer,
+    IOptions<HostingOptions> hosting) : ControllerBase
 {
     [HttpPost("/oauth/bind/{provider}")]
     public async Task<IActionResult> Begin(string provider, CancellationToken cancellationToken)
@@ -115,19 +118,19 @@ public sealed class ProviderBindingController(
         PendingBinding? pending = await pendingBindings.TakeAsync(state, cancellationToken);
         if (pending is null || pending.Provider != ProberType.Lxns)
         {
-            return BadRequest(new { error = "unknown_binding", error_description = "Start the binding again." });
+            return Redirect(Frontend("/bind?status=failed&error=unknown_binding"));
         }
 
         if (string.IsNullOrEmpty(code))
         {
-            return BadRequest(new { error = "invalid_request", error_description = "Missing code." });
+            return Redirect(Frontend("/bind?status=failed&error=invalid_request"));
         }
 
         try
         {
             if (authorizers.Get(ProberType.Lxns) is not LxnsAuthorizer lxns)
             {
-                return Disabled(new ProviderDisabledException("Lxns", "not configured"));
+                return Redirect(Frontend("/bind?status=failed&error=provider_disabled"));
             }
 
             (string subject, ProviderToken token) = await lxns.CompleteBindingAsync(pending.Binding,
@@ -136,11 +139,12 @@ public sealed class ProviderBindingController(
                 new ProviderLink(pending.UserId.ToString(), subject), cancellationToken);
             await store.SaveAsync(pending.UserId, ProberType.Lxns, subject, token, linkState, cancellationToken);
 
-            return Content(OAuthPages.Message("绑定完成", "可以回到 Lemonkuma 了。"), "text/html; charset=utf-8");
+            return Redirect(Frontend("/bind?status=done"));
         }
         catch (LxnsOAuthException exception)
         {
-            return BadRequest(new { error = "binding_failed", error_description = exception.Message });
+            return Redirect(Frontend(
+                "/bind?status=failed&error=binding_failed&message=" + Uri.EscapeDataString(exception.Message)));
         }
     }
 
@@ -188,6 +192,9 @@ public sealed class ProviderBindingController(
         error = "provider_disabled",
         error_description = exception.Message,
     });
+
+    private string Frontend(string pathAndQuery) =>
+        (hosting.Value.FrontendBaseUrl?.TrimEnd('/') ?? issuer.Get(Request)) + pathAndQuery;
 
     private sealed record UserAccess(Guid UserId, IActionResult? Response);
 }

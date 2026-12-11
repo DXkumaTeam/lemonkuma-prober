@@ -22,6 +22,9 @@ public sealed class TokenGrantService(
     public const string DeviceCodeGrant = "urn:ietf:params:oauth:grant-type:device_code";
     public const string OnBehalfOfGrant = "on-behalf-of";
 
+    /// <summary>The URN spelling some clients (and our bot contract) use for the same grant.</summary>
+    public const string OnBehalfOfGrantUrn = "urn:ietf:params:oauth:grant-type:on-behalf-of";
+
     public async Task<TokenResponse> HandleAsync(string grantType, App app, IFormCollection form, string issuer,
         CancellationToken cancellationToken = default)
     {
@@ -30,7 +33,7 @@ public sealed class TokenGrantService(
             "authorization_code" => await AuthorizationCodeAsync(app, form, issuer, cancellationToken),
             "refresh_token" => await RefreshTokenAsync(app, form, issuer, cancellationToken),
             DeviceCodeGrant => await DeviceCodeAsync(app, form, issuer, cancellationToken),
-            OnBehalfOfGrant => await OnBehalfOfAsync(app, form, issuer, cancellationToken),
+            OnBehalfOfGrant or OnBehalfOfGrantUrn => await OnBehalfOfAsync(app, form, issuer, cancellationToken),
             _ => throw new OAuthException(System.Net.HttpStatusCode.BadRequest,
                 OAuthError.UnsupportedGrantType, $"Unsupported grant_type '{grantType}'."),
         };
@@ -169,6 +172,12 @@ public sealed class TokenGrantService(
         }
 
         string subject = form["subject"].ToString();
+        if (string.IsNullOrEmpty(subject))
+        {
+            // The bot contract spells the key subject_ref; it carries the same value.
+            subject = form["subject_ref"].ToString();
+        }
+
         if (string.IsNullOrEmpty(subject))
         {
             throw OAuthException.InvalidRequest("subject is required.");

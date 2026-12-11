@@ -21,6 +21,7 @@ public sealed class OAuthTokenController(
     BearerAuthService auth,
     IIssuerProvider issuer,
     ICurrentUser currentUser,
+    UserDirectory users,
     TimeProvider time,
     IOptions<OAuthOptions> options) : ControllerBase
 {
@@ -143,6 +144,29 @@ public sealed class OAuthTokenController(
         {
             App app = await clients.AuthenticateAsync(Request, form, cancellationToken);
             string presented = form["token"].ToString();
+
+            // on-behalf-of issues no refresh token, so an app unbinding a user has no token to hand
+            // in. A subject revokes the app's whole authorization; absent means "already gone".
+            if (string.IsNullOrEmpty(presented))
+            {
+                string subject = form["subject"].ToString();
+                if (string.IsNullOrEmpty(subject))
+                {
+                    subject = form["subject_ref"].ToString();
+                }
+
+                if (!string.IsNullOrEmpty(subject))
+                {
+                    PersistenceAuthorization? authorization = await users.ResolveAsync(app, subject, cancellationToken);
+                    if (authorization is not null)
+                    {
+                        await grantStore.RevokeAsync(authorization, cancellationToken);
+                    }
+
+                    return Ok();
+                }
+            }
+
             string hint = form["token_type_hint"].ToString();
 
             // Hint orders the attempt; RFC 7009 asks for a fallback when the guess is wrong.

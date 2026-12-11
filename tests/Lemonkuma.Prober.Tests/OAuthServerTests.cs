@@ -777,4 +777,113 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpResponseMessage allowed = await client.PostAsync("/oauth/device", new FormUrlEncodedContent(approval));
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
     }
+
+    private async Task<(App App, string Secret, User User, string SubjectRef)> BindByDeviceAsync(HttpClient client,
+        string externalId)
+    {
+        (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
+            Scope.ProfileRead);
+        User user = await CreateUserAsync("bound");
+        string subjectRef = "ref:" + UserDirectory.RefFor(app.ClientId, externalId);
+
+        client.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(
+            Encoding.UTF8.GetBytes($"{app.ClientId}:{secret}")));
+        HttpResponseMessage start = await client.PostAsync("/oauth/device_authorization", new FormUrlEncodedContent(
+            new Dictionary<string, string>
+            {
+                ["client_id"] = app.ClientId,
+                ["client_secret"] = secret,
+                ["scope"] = ScopeWire.ProfileRead,
+                ["subject_ref"] = subjectRef,
+            }));
+        using JsonDocument started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        string userCode = started.RootElement.GetProperty("user_code").GetString()!;
+
+        AsUser(client, user);
+        HttpResponseMessage approve = await client.PostAsync("/oauth/device", new FormUrlEncodedContent(
+            new Dictionary<string, string>
+            {
+                ["user_code"] = userCode,
+                ["decision"] = "approve",
+                ["granted"] = ScopeWire.ProfileRead,
+            }));
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+        client.DefaultRequestHeaders.Remove("X-Kuma-User");
+        return (app, secret, user, subjectRef);
+    }
+
+    [Fact]
+    public async Task OnBehalfOfAcceptsTheUrnSpellingAndTheSubjectRefKey()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, string secret, User user, string subjectRef) = await BindByDeviceAsync(client, "ext-urn");
+
+        Dictionary<string, JsonElement> viaUrn = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = TokenGrantService.OnBehalfOfGrantUrn,
+            ["subject_ref"] = subjectRef,
+        });
+        Assert.False(viaUrn.ContainsKey("error"));
+        JsonWebToken urnToken = await ValidateWithJwksAsync(client, viaUrn["access_token"].GetString()!);
+        Assert.Equal(user.Id.ToString(), urnToken.Subject);
+
+        Dictionary<string, JsonElement> viaBareName = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = TokenGrantService.OnBehalfOfGrant,
+            ["subject"] = subjectRef,
+        });
+        Assert.False(viaBareName.ContainsKey("error"));
+        await ValidateWithJwksAsync(client, viaBareName["access_token"].GetString()!);
+    }
+
+    [Fact]
+    public async Task RevokeBySubjectEndsTheAuthorizationAndItsTokens()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, string secret, _, string subjectRef) = await BindByDeviceAsync(client, "ext-revoke");
+
+        Dictionary<string, JsonElement> ticket = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = TokenGrantService.OnBehalfOfGrant,
+            ["subject"] = subjectRef,
+        });
+        string access = ticket["access_token"].GetString()!;
+
+        client.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(
+            Encoding.UTF8.GetBytes($"{app.ClientId}:{secret}")));
+        HttpResponseMessage revoked = await client.PostAsync("/oauth/revoke", new FormUrlEncodedContent(
+            new Dictionary<string, string>
+            {
+                ["client_id"] = app.ClientId,
+                ["client_secret"] = secret,
+                ["subject"] = subjectRef,
+            }));
+        Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new("Bearer", access);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/oauth/userinfo")).StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(
+            Encoding.UTF8.GetBytes($"{app.ClientId}:{secret}")));
+        HttpResponseMessage form = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(
+            new Dictionary<string, string>
+            {
+                ["grant_type"] = TokenGrantService.OnBehalfOfGrant,
+                ["subject"] = subjectRef,
+            }));
+        using JsonDocument body = JsonDocument.Parse(await form.Content.ReadAsStringAsync());
+        Assert.Equal(OAuthError.ConsentRequired, body.RootElement.GetProperty("error").GetString());
+
+        // Idempotent: revoking an already-revoked subject still answers 200.
+        HttpResponseMessage again = await client.PostAsync("/oauth/revoke", new FormUrlEncodedContent(
+            new Dictionary<string, string>
+            {
+                ["client_id"] = app.ClientId,
+                ["client_secret"] = secret,
+                ["subject"] = subjectRef,
+            }));
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+    }
 }

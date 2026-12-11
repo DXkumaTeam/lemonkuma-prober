@@ -19,7 +19,7 @@
 | `records` 分页、`records/all` | 已对齐 | #22，1 基 50 条、all 上限 10000、空数组 |
 | `records/{song_id}?song_type`、409 `AMBIGUOUS_SONG` | 已对齐 | #23，契约已同步 |
 | `Common` DTO 与 `mayMasked` | 已对齐（观察） | 跨用户 `mayMasked=true`；`MASKED` 绑定 `NeedsPermission`，暂无用户自助隐私开关 |
-| 错误信封与九个 code、`request_id` | 部分缺口 | 信封/状态码均实现；鉴权失败的 401/403/429 由 `BearerAuthService` 直写，未进请求日志，见 #26 |
+| 错误信封与九个 code、`request_id` | 已对齐 | 信封/状态码均实现；Bearer 直写的 401/403/429 也记请求日志、request_id 与响应体一致，见 #26 |
 | 401 刷新重试一次、429 不重试 | 已对齐（bot 侧） | 服务端 429 带 `Retry-After` |
 | 3 秒超时；5xx/超时单次重试 | 已对齐 | 3 s 超时（`Providers:RequestTimeoutSeconds`）、5xx/超时单次重试、429 单次，见 #25 |
 | 静态数据由 bot 直连 | 不适用（bot 侧） | — |
@@ -34,5 +34,4 @@
 
 ## 待办
 
-- #26 鉴权失败响应的 request_id 日志贯通。
 - 契约文档：删掉 import「被持久化阻塞」的过期表述，补「records/all 上限 10000」。

@@ -1,6 +1,7 @@
 using Lemonkuma.Prober.Api;
 using Lemonkuma.Prober.Persistence;
-using Microsoft.AspNetCore.Mvc;using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Lemonkuma.Prober.Authorization.Server;
@@ -16,7 +17,8 @@ public sealed class BearerAuthService(
     PersonalTokenService personal,
     PersonalRateLimiter rateLimiter,
     QuotaService quotas,
-    IIssuerProvider issuer)
+    IIssuerProvider issuer,
+    ILogger<BearerAuthService> logger)
 {
     private static readonly IReadOnlyList<Scope> AllScopes =
         [Scope.ProfileRead, Scope.RecordsRead, Scope.RecordsWrite, Scope.SyncTrigger];
@@ -94,7 +96,7 @@ public sealed class BearerAuthService(
             : await tokens.ValidateAsync(bearer, issuer.Get(context.Request), cancellationToken);
     }
 
-    private static void Fail(HttpContext context, int status, string error, string description)
+    private void Fail(HttpContext context, int status, string error, string description)
     {
         if (status == 401)
         {
@@ -112,6 +114,7 @@ public sealed class BearerAuthService(
                 429 => -32003,
                 _ => -32603,
             };
+            Log(context, code.ToString(), error);
             context.Response.WriteAsJsonAsync(new
             {
                 jsonrpc = "2.0",
@@ -130,13 +133,20 @@ public sealed class BearerAuthService(
                 429 => ApiErrorCodes.RateLimited,
                 _ => ApiErrorCodes.UpstreamError,
             };
+            Log(context, code, error);
             ApiErrors.Write(context, status, code, description);
             return;
         }
 
+        Log(context, error, error);
         context.Response.WriteAsJsonAsync(new { error, error_description = description })
             .GetAwaiter().GetResult();
     }
+
+    /// <summary>Mirrors the middleware's warning, with the request id the data body carries.</summary>
+    private void Log(HttpContext context, string code, string error) =>
+        logger.LogWarning("API error {Code} ({Error}) for {Path} (request {RequestId})",
+            code, error, context.Request.Path, context.TraceIdentifier);
 
     public static AccessTokenInfo Require(HttpContext context) =>
         context.Items[AccessItems.Key] as AccessTokenInfo

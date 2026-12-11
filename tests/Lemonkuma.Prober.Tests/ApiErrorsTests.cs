@@ -5,7 +5,9 @@ using Lemonkuma.Prober.Common;
 using Lemonkuma.Prober.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -67,13 +69,30 @@ public sealed class ApiProbeController(SubjectResolver subjects) : ControllerBas
     }
 }
 
-public sealed class ApiFactory : OAuthFactory
+public class ApiFactory : OAuthFactory
+{
+    public CapturingLoggerProvider Capture { get; } = new();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureLogging(logging => logging.AddProvider(Capture));
+        builder.ConfigureServices(services =>
+            services.AddControllers().AddApplicationPart(typeof(ApiProbeController).Assembly));
+    }
+}
+
+/// <summary>Same host with the personal-token rate limit pinned to one call per minute.</summary>
+public sealed class RateLimitApiFactory : ApiFactory
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
-        builder.ConfigureServices(services =>
-            services.AddControllers().AddApplicationPart(typeof(ApiProbeController).Assembly));
+        builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["OAuth:PersonalTokenCallsPerMinute"] = "1",
+            }));
     }
 }
 
@@ -158,6 +177,14 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
         return (response.StatusCode, document.RootElement.Clone(), response);
     }
 
+    private void AssertLogged(string code, string path, string requestId) =>
+        Assert.Contains(factory.Capture.Entries, entry =>
+            entry.Level == LogLevel.Warning &&
+            entry.Category.Contains("BearerAuthService", StringComparison.Ordinal) &&
+            entry.Message.Contains(code, StringComparison.Ordinal) &&
+            entry.Message.Contains(path, StringComparison.Ordinal) &&
+            entry.Message.Contains(requestId, StringComparison.Ordinal));
+
     private static void AssertEnvelope(JsonElement body, HttpStatusCode status, string code,
         string expectedRequestId)
     {
@@ -170,6 +197,7 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
     public async Task MissingTokenUsesTheEnvelopeWithARequestId()
     {
         factory.ResetDatabase();
+        factory.Capture.Clear();
         HttpClient client = factory.NewClient();
 
         (HttpStatusCode status, JsonElement body, HttpResponseMessage response) =
@@ -183,6 +211,25 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
         Assert.Equal(requestId, response.Headers.GetValues("X-Request-Id").Single());
         AssertEnvelope(body, status, "UNAUTHENTICATED", requestId);
         Assert.Contains("Bearer", response.Headers.WwwAuthenticate.ToString());
+        AssertLogged("UNAUTHENTICATED", "/api/probe/secure", requestId);
+    }
+
+    [Fact]
+    public async Task MissingScopeLogsTheSameRequestIdAsTheBody()
+    {
+        factory.ResetDatabase();
+        factory.Capture.Clear();
+        App app = await CreateAppAsync();
+        (User user, _, PersistenceAuthorization authorization) =
+            await CreateAccessAsync(app, scopes: Scope.ProfileRead);
+        HttpClient client = Bearer(factory.NewClient(), await TokenAsync(user, app, authorization));
+
+        (HttpStatusCode status, JsonElement body, _) = await GetAsync(client, "/api/probe/records-secure");
+
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        string requestId = body.GetProperty("request_id").GetString()!;
+        AssertEnvelope(body, status, "FORBIDDEN", requestId);
+        AssertLogged("FORBIDDEN", "/api/probe/records-secure", requestId);
     }
 
     [Fact]
@@ -378,5 +425,63 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
 
         Assert.False(document.RootElement.TryGetProperty("code", out _));
         Assert.True(document.RootElement.TryGetProperty("error", out _));
+    }
+}
+
+/// <summary>The 429 branch needs a pinned rate limit, so it gets its own host.</summary>
+public sealed class BearerAuthLogTests(RateLimitApiFactory factory)
+    : IClassFixture<RateLimitApiFactory>
+{
+    private async Task<User> CreateUserAsync()
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        User user = new() { DisplayName = "rate-" + Guid.NewGuid().ToString("N") };
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+        return user;
+    }
+
+    private async Task<string> PersonalTokenAsync(User user)
+    {
+        HttpClient client = factory.NewClient();
+        client.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
+        HttpResponseMessage response = await client.PostAsync("/api/personal-token",
+            new FormUrlEncodedContent([]));
+        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.GetProperty("token").GetString()!;
+    }
+
+    [Fact]
+    public async Task RateLimitedPersonalTokenLogsTheRequestId()
+    {
+        factory.ResetDatabase();
+        factory.Capture.Clear();
+        User user = await CreateUserAsync();
+        HttpClient client = factory.NewClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync(user));
+
+        (HttpStatusCode first, _) = await SendAsync(client, "/api/probe/secure");
+        (HttpStatusCode second, JsonElement body) = await SendAsync(client, "/api/probe/secure");
+
+        Assert.Equal(HttpStatusCode.OK, first);
+        Assert.Equal((HttpStatusCode)429, second);
+        string requestId = body.GetProperty("request_id").GetString()!;
+        Assert.Equal("RATE_LIMITED", body.GetProperty("code").GetString());
+        Assert.Contains(factory.Capture.Entries, entry =>
+            entry.Level == LogLevel.Warning &&
+            entry.Category.Contains("BearerAuthService", StringComparison.Ordinal) &&
+            entry.Message.Contains("RATE_LIMITED", StringComparison.Ordinal) &&
+            entry.Message.Contains("/api/probe/secure", StringComparison.Ordinal) &&
+            entry.Message.Contains(requestId, StringComparison.Ordinal));
+    }
+
+    private static async Task<(HttpStatusCode, JsonElement)> SendAsync(HttpClient client, string path)
+    {
+        HttpResponseMessage response = await client.GetAsync(path);
+        string text = await response.Content.ReadAsStringAsync();
+        using JsonDocument document = JsonDocument.Parse(text);
+        return (response.StatusCode, document.RootElement.Clone());
     }
 }

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -377,8 +378,15 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
 
         client.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(
             Encoding.UTF8.GetBytes($"{app.ClientId}:{secret}")));
+        string subjectRef = "ref:" + UserDirectory.RefFor(app.ClientId, "qq-123");
+        string storedRef = subjectRef[4..];
         HttpResponseMessage start = await client.PostAsync("/oauth/device_authorization", new FormUrlEncodedContent(
-            new Dictionary<string, string> { ["scope"] = ScopeWire.ProfileRead, ["binding_label"] = "QQ 123" }));
+            new Dictionary<string, string>
+            {
+                ["scope"] = ScopeWire.ProfileRead,
+                ["binding_label"] = "QQ 123",
+                ["subject_ref"] = subjectRef,
+            }));
         Assert.Equal(HttpStatusCode.OK, start.StatusCode);
         using JsonDocument document = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
         string deviceCode = document.RootElement.GetProperty("device_code").GetString()!;
@@ -417,6 +425,53 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         Assert.False(issued.ContainsKey("error"));
         JsonWebToken jwt = await ValidateWithJwksAsync(client, issued["access_token"].GetString()!);
         Assert.Equal(user.Id.ToString(), jwt.Subject);
+
+        // The supplied ref is the one stored and reusable by on-behalf-of.
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            Assert.Equal(storedRef,
+                (await context.DeviceCodes.SingleAsync(x => x.UserCode == userCode)).SubjectRef);
+            Assert.True(await context.Authorizations.AnyAsync(x =>
+                x.AppId == app.Id && x.UserId == user.Id && x.SubjectRef == storedRef));
+        }
+
+        Dictionary<string, JsonElement> onBehalf = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = TokenGrantService.OnBehalfOfGrant,
+            ["subject"] = subjectRef,
+        });
+        Assert.False(onBehalf.ContainsKey("error"));
+        JsonWebToken behalf = await ValidateWithJwksAsync(client, onBehalf["access_token"].GetString()!);
+        Assert.Equal(user.Id.ToString(), behalf.Subject);
+    }
+
+    [Fact]
+    public async Task DeviceAuthorizationRejectsMalformedSubjectRef()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
+            Scope.ProfileRead);
+        client.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(
+            Encoding.UTF8.GetBytes($"{app.ClientId}:{secret}")));
+
+        foreach (string bad in new[] { "nope", "ref:", "ref:" + new string('A', 64),
+                     "ref:" + new string('a', 63), "ref:" + new string('a', 65) })
+        {
+            HttpResponseMessage response = await client.PostAsync("/oauth/device_authorization",
+                new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["scope"] = ScopeWire.ProfileRead,
+                    ["subject_ref"] = bad,
+                }));
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains(OAuthError.InvalidRequest, await response.Content.ReadAsStringAsync());
+        }
+
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        Assert.False(await context.DeviceCodes.AnyAsync(x => x.AppId == app.Id));
     }
 
     [Fact]

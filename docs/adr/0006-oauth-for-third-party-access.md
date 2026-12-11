@@ -20,3 +20,7 @@ scope 如下，读权限登记后自动批准，写权限人工审核：`profile
 - 用户的操作从「贴一串字符」变成「走一次授权页 / 设备码」；预设组就是为了把这步压到一屏。
 - 应用审核成为运营动作，写 scope 需要人工过。
 - 第三方接入文档、MCP 工具与 scope 的映射表成为必须维护的对外契约。
+
+## Addendum: device authorization accepts a subject ref (#24)
+
+`/oauth/device_authorization` also takes `subject_ref=ref:<64 lowercase hex>` when the caller already computed the app-scoped ref; the shape is validated (`invalid_request` 400 otherwise), the `ref:` kind is stripped, and only the bare hash is stored on the device code and later on the authorization, so the existing `on-behalf-of` `ref:` lookup resolves it unchanged. `external_id` remains the fallback when only the caller's internal user id is known.

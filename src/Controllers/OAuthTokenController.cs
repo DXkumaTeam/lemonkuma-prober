@@ -83,10 +83,25 @@ public sealed class OAuthTokenController(
             }
 
             string baseUrl = issuer.Get(Request);
-            string? externalId = form["external_id"];
-            string? subjectRef = string.IsNullOrWhiteSpace(externalId)
-                ? null
-                : UserDirectory.RefFor(app.ClientId, externalId);
+            string? requestedRef = form["subject_ref"];
+            string? subjectRef;
+            if (!string.IsNullOrWhiteSpace(requestedRef))
+            {
+                if (!IsSubjectRef(requestedRef))
+                {
+                    throw OAuthException.InvalidRequest("subject_ref must be ref:<64 lowercase hex>.");
+                }
+
+                // Authorizations store the bare hash; on-behalf-of re-adds the ref: kind when resolving.
+                subjectRef = requestedRef[4..];
+            }
+            else
+            {
+                string? externalId = form["external_id"];
+                subjectRef = string.IsNullOrWhiteSpace(externalId)
+                    ? null
+                    : UserDirectory.RefFor(app.ClientId, externalId);
+            }
 
             DeviceCodeCreation creation = devices.Create(app, granted, $"{baseUrl}/oauth/device",
                 form["binding_label"], subjectRef);
@@ -230,6 +245,26 @@ public sealed class OAuthTokenController(
         }
 
         return Ok();
+    }
+
+    /// <summary>Exactly <c>ref:</c> plus 64 lowercase hex characters; on-behalf-of later resolves the
+    /// same ref inside the same app, so the app cannot be spoofed.</summary>
+    private static bool IsSubjectRef(string value)
+    {
+        if (value.Length != 68 || !value.StartsWith("ref:", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        foreach (char c in value.AsSpan(4))
+        {
+            if (c is not (>= '0' and <= '9') and not (>= 'a' and <= 'f'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private IActionResult Error(OAuthException exception)

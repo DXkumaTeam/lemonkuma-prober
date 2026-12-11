@@ -341,6 +341,31 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
     }
 
     [Fact]
+    public async Task CorsAllowsAnyOriginAndHeader()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+
+        using HttpRequestMessage preflight = new(HttpMethod.Options, "/api/probe/secure");
+        preflight.Headers.Add("Origin", "https://console.example");
+        preflight.Headers.Add("Access-Control-Request-Method", "GET");
+        preflight.Headers.Add("Access-Control-Request-Headers", "authorization");
+        using HttpResponseMessage response = await client.SendAsync(preflight);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal("*", response.Headers.GetValues("Access-Control-Allow-Origin").Single());
+        Assert.Contains("authorization",
+            response.Headers.GetValues("Access-Control-Allow-Headers").Single().ToLowerInvariant());
+
+        using HttpRequestMessage actual = new(HttpMethod.Get, "/api/probe/secure");
+        actual.Headers.Add("Origin", "https://console.example");
+        using HttpResponseMessage ok = await client.SendAsync(actual);
+        Assert.Equal("*", ok.Headers.GetValues("Access-Control-Allow-Origin").Single());
+        Assert.Contains("X-Request-Id",
+            ok.Headers.GetValues("Access-Control-Expose-Headers").Single());
+    }
+
+    [Fact]
     public async Task OAuthEndpointsKeepTheirOwnErrorBody()
     {
         factory.ResetDatabase();

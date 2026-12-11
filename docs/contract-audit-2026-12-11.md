@@ -21,7 +21,7 @@
 | `Common` DTO 与 `mayMasked` | 已对齐（观察） | 跨用户 `mayMasked=true`；`MASKED` 绑定 `NeedsPermission`，暂无用户自助隐私开关 |
 | 错误信封与九个 code、`request_id` | 部分缺口 | 信封/状态码均实现；鉴权失败的 401/403/429 由 `BearerAuthService` 直写，未进请求日志，见 #26 |
 | 401 刷新重试一次、429 不重试 | 已对齐（bot 侧） | 服务端 429 带 `Retry-After` |
-| 3 秒超时；5xx/超时单次重试 | **缺口** | HttpClient 默认 100 s；数据会话只在 401 重试，见 #25 |
+| 3 秒超时；5xx/超时单次重试 | 已对齐 | 3 s 超时（`Providers:RequestTimeoutSeconds`）、5xx/超时单次重试、429 单次，见 #25 |
 | 静态数据由 bot 直连 | 不适用（bot 侧） | — |
 | 契约测试 mock | 不适用（bot 侧） | — |
 
@@ -34,6 +34,5 @@
 
 ## 待办
 
-- #25 数据面 3 秒上游超时与 5xx/超时单次重试。
 - #26 鉴权失败响应的 request_id 日志贯通。
 - 契约文档：删掉 import「被持久化阻塞」的过期表述，补「records/all 上限 10000」。

@@ -84,7 +84,7 @@ public class DfResourceClient : DfClient
 
     /// <summary>Public hit counter; every call increments and persists it.</summary>
     public async Task<int> CountViewAsync(CancellationToken cancellationToken = default) =>
-        await GetAsync<int>("/api/maimaidxprober/count_view", cancellationToken);
+        (await GetAsync<CountResponse>("/api/maimaidxprober/count_view", cancellationToken)).Views;
 
     /// <summary>Public fixed test player (id 636, username "DivingFish"); useful as a self-check.</summary>
     public async Task<PlayerData> GetTestDataAsync(CancellationToken cancellationToken = default) =>
@@ -106,5 +106,11 @@ public class DfResourceClient : DfClient
     {
         [JsonPropertyName("message")]
         public required string Message { get; init; }
+    }
+
+    private record CountResponse
+    {
+        [JsonPropertyName("views")]
+        public required int Views { get; init; }
     }
 }

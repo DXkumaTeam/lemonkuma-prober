@@ -2,7 +2,7 @@ namespace Lemonkuma.Prober.DivingFish.Models;
 
 /// <summary>
 /// One numeric filter: an exact value, a closed/open range, or a comma list. Values stay strings
-/// so the caller controls their formatting (levels can be fractional).
+/// so the caller controls their formatting (levels can be fractional). Ranges use <c>..</c>.
 /// </summary>
 public sealed class NumberFilter
 {
@@ -34,11 +34,11 @@ public sealed class NumberFilter
         : Exact is not null
             ? Exact
             : Min is not null && Max is not null
-                ? $"{Min}-{Max}"
+                ? $"{Min}..{Max}"
                 : Min is not null
-                    ? $"{Min}-"
+                    ? $"{Min}.."
                     : Max is not null
-                        ? $"-{Max}"
+                        ? $"..{Max}"
                         : throw new InvalidOperationException("NumberFilter has no constraint.");
 }
 

@@ -27,7 +27,7 @@ public class DfBearerClientTests
         RecordedRequest request = Assert.Single(handler.Requests);
         Assert.Equal("/api/maimaidxprober/player/records", request.Path);
         Assert.Equal(
-            $"?genre={Uri.EscapeDataString("流行")}&song_id=100-200&achievements=100.5-&is_new=true&plate={Uri.EscapeDataString("舞")}",
+            $"?genre={Uri.EscapeDataString("流行")}&song_id=100..200&achievements=100.5..&is_new=true&plate={Uri.EscapeDataString("舞")}",
             request.Query);
     }
 
@@ -44,7 +44,7 @@ public class DfBearerClientTests
             LevelValue = NumberFilter.AnyOf("13.5", "14"),
         });
 
-        Assert.Equal("?ds=13.5%2C14&bpm=180&dxScore=-4000", Assert.Single(handler.Requests).Query);
+        Assert.Equal("?ds=13.5%2C14&bpm=180&dxScore=..4000", Assert.Single(handler.Requests).Query);
     }
 
     [Fact]

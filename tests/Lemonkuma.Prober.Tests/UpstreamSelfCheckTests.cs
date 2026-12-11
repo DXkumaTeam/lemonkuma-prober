@@ -135,8 +135,8 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
     {
         factory.ResetDatabase();
         factory.Handler.Reset();
-        factory.Handler.Respond(json: "true");
-        factory.Handler.Respond(HttpStatusCode.BadRequest, """{"status":"error"}""");
+        factory.Handler.Respond(json: """{"message":"ok"}""");
+        factory.Handler.Respond(HttpStatusCode.NotFound, """{"message":"non-exist"}""");
         HttpClient client = factory.NewClient();
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
@@ -150,7 +150,7 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
 
         Assert.Equal(HttpStatusCode.OK, available.StatusCode);
         Assert.True(availableBody.RootElement.GetProperty("available").GetBoolean());
-        Assert.Equal("imp-1", factory.Handler.Requests[0].ImportToken);
+        Assert.Equal("?token=imp-1", factory.Handler.Requests[0].Query);
         Assert.Equal(HttpStatusCode.OK, missing.StatusCode);
         Assert.False(missingBody.RootElement.GetProperty("available").GetBoolean());
     }

@@ -48,6 +48,18 @@ public class DfResourceClientTests
     }
 
     [Fact]
+    public async Task CountViewReadsTheViewsField()
+    {
+        RecordingHandler handler = new();
+        handler.Respond(json: """{"views":42}""");
+
+        int views = await new DfResourceClient(handler).CountViewAsync();
+
+        Assert.Equal(42, views);
+        Assert.Equal("/api/maimaidxprober/count_view", Assert.Single(handler.Requests).Path);
+    }
+
+    [Fact]
     public async Task AResponseWithoutETagIsNotConditionalNextTime()
     {
         RecordingHandler handler = new();

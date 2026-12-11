@@ -16,6 +16,8 @@ public sealed class PlayersController(ProberDbContext context, RecordSyncService
     SubjectResolver subjects) : ControllerBase
 {
     private const int BestLimit = 50;
+    private const int RecordsPageSize = 50;
+    private const int RecordsAllLimit = 10_000;
 
     [HttpGet("/players/me")]
     [RequireScope(Scope.ProfileRead)]
@@ -49,6 +51,41 @@ public sealed class PlayersController(ProberDbContext context, RecordSyncService
         AccessTokenInfo caller = BearerAuthService.Require(HttpContext);
         ResolvedSubject subject = await subjects.ResolveAsync(caller, subjectRef, cancellationToken);
         return await BestsAsync(subject.UserId, subject, cancellationToken);
+    }
+
+    [HttpGet("/players/me/records")]
+    [RequireScope(Scope.RecordsRead)]
+    public async Task<IActionResult> MyRecords(string? page, CancellationToken cancellationToken)
+    {
+        AccessTokenInfo caller = BearerAuthService.Require(HttpContext);
+        return await RecordsAsync(caller.User.Id, null, PageSkip(page), RecordsPageSize, cancellationToken);
+    }
+
+    [HttpGet("/players/me/records/all")]
+    [RequireScope(Scope.RecordsRead)]
+    public async Task<IActionResult> MyRecordsAll(CancellationToken cancellationToken)
+    {
+        AccessTokenInfo caller = BearerAuthService.Require(HttpContext);
+        return await RecordsAsync(caller.User.Id, null, 0, RecordsAllLimit, cancellationToken);
+    }
+
+    [HttpGet("/players/{subjectRef}/records")]
+    [RequireScope(Scope.RecordsRead)]
+    public async Task<IActionResult> Records(string subjectRef, string? page,
+        CancellationToken cancellationToken)
+    {
+        AccessTokenInfo caller = BearerAuthService.Require(HttpContext);
+        ResolvedSubject subject = await subjects.ResolveAsync(caller, subjectRef, cancellationToken);
+        return await RecordsAsync(subject.UserId, subject, PageSkip(page), RecordsPageSize, cancellationToken);
+    }
+
+    [HttpGet("/players/{subjectRef}/records/all")]
+    [RequireScope(Scope.RecordsRead)]
+    public async Task<IActionResult> RecordsAll(string subjectRef, CancellationToken cancellationToken)
+    {
+        AccessTokenInfo caller = BearerAuthService.Require(HttpContext);
+        ResolvedSubject subject = await subjects.ResolveAsync(caller, subjectRef, cancellationToken);
+        return await RecordsAsync(subject.UserId, subject, 0, RecordsAllLimit, cancellationToken);
     }
 
     private async Task<IActionResult> ProfileAsync(Guid userId, ResolvedSubject? subject,
@@ -100,6 +137,49 @@ public sealed class PlayersController(ProberDbContext context, RecordSyncService
             .ToList();
 
         return new JsonResult(bests);
+    }
+
+    private async Task<IActionResult> RecordsAsync(Guid userId, ResolvedSubject? subject, int skip, int take,
+        CancellationToken cancellationToken)
+    {
+        if (subject is { } resolved)
+        {
+            Masking.EnsureVisible(resolved);
+        }
+
+        PlayerProfile? profile = await sync.EnsureProfileFreshAsync(userId, cancellationToken);
+        if (profile?.CapturedAt is null)
+        {
+            throw Missing(profile);
+        }
+
+        List<PlayerRecord> rows = await context.PlayerRecords.AsNoTracking()
+            .Where(x => x.UserId == userId)
+            .OrderBy(x => x.SongId).ThenBy(x => x.SongType).ThenBy(x => x.Difficulty)
+            .Skip(skip).Take(take)
+            .ToListAsync(cancellationToken);
+
+        return new JsonResult(rows
+            .Select(x => RecordPayload.Deserialize(x.PayloadJson))
+            .OfType<CommonRecord>()
+            .ToList());
+    }
+
+    /// <summary>One-based pages; out-of-range pages return an empty array.</summary>
+    private static int PageSkip(string? page)
+    {
+        if (string.IsNullOrEmpty(page))
+        {
+            return 0;
+        }
+
+        if (!int.TryParse(page, out int value) || value < 1)
+        {
+            throw ApiErrors.InvalidArgument("page must be a positive integer.");
+        }
+
+        long skip = (long)(value - 1) * RecordsPageSize;
+        return (int)Math.Min(skip, int.MaxValue);
     }
 
     private static ApiErrorException Missing(PlayerProfile? profile) =>

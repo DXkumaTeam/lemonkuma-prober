@@ -9,7 +9,9 @@ limekuma-printer (a stateless image renderer) and dxkuma-bot (the user-facing QQ
 
 ## Addendum: data-plane errors and masking (#20)
 
-Data-plane paths (`/players`, `/links`, `/api`) answer one envelope, `{code, message, request_id, details?}`, with `request_id` also returned as `X-Request-Id` and echoed from that header when the caller supplies one. Status mapping is fixed: `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `MASKED` 403, `NOT_FOUND` 404, `CONSENT_REQUIRED` 409, `RATE_LIMITED` 429, `UPSTREAM_ERROR` 502. OAuth endpoints keep the RFC-shaped `{error, error_description}` and `/mcp` keeps JSON-RPC errors.
+Data-plane paths (`/players`, `/links`, `/api`) answer one envelope, `{code, message, request_id, details?}`, with `request_id` also returned as `X-Request-Id` and echoed from that header when the caller supplies one. Status mapping is fixed: `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `MASKED` 403, `NOT_FOUND` 404, `CONSENT_REQUIRED` 409, `RATE_LIMITED` 429, `UPSTREAM_ERROR` 502; a malformed query argument (for example a non-positive `page`) is `INVALID_ARGUMENT` 400. OAuth endpoints keep the RFC-shaped `{error, error_description}` and `/mcp` keeps JSON-RPC errors.
+
+Record pages are one-based with a fixed size of 50; out-of-range pages return an empty array so clients can page to the end. `/records/all` is the unpaged form, capped at 10,000 rows and ordered by song id, chart type and difficulty. The whole API allows any CORS origin because every data call carries a Bearer token rather than a cookie.
 
 `{subject_ref}` resolves only through the calling app's own `Authorization` rows; a ref from another app and a revoked ref both answer 404, so existence does not leak. Personal tokens have no app and resolve only their owner's refs.
 

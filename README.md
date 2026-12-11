@@ -18,6 +18,7 @@ maimai DX 的独立数据源（Prober）：以 OAuth 2.1 授权服务器承接�
 
 ```bash
 export ConnectionStrings__Postgres="Host=localhost;Database=lemonkuma;Username=postgres"
+dotnet tool restore
 dotnet ef database update --project src
 dotnet run --project src --urls http://localhost:8080
 ```

@@ -11,7 +11,7 @@ public sealed record PendingBinding(Guid UserId, ProberType Provider, BindingSta
 /// Holds bindings between "start" and the callback or the first completed poll. Rows live in the
 /// database with an encrypted payload so a restart (or another instance) can finish the flow.
 /// </summary>
-public sealed class BindingSessions(ProberDbContext context, SecretProtector protector, TimeProvider time)
+public sealed class PendingBindingStore(ProberDbContext context, SecretProtector protector, TimeProvider time)
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
 

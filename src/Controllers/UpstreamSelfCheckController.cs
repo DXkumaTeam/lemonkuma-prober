@@ -17,9 +17,9 @@ public sealed class UpstreamSelfCheckController(DfClientFactory clients) : Contr
     [RequireScope(Scope.ProfileRead)]
     public async Task<object> Check(CancellationToken cancellationToken)
     {
-        DfResourceClient client = clients.Resource();
+        DfResourceClient client = clients.CreateResource();
         long started = Stopwatch.GetTimestamp();
-        try
+        return await ApiErrors.Upstream(async () =>
         {
             (string alive, PlayerData data) = await Authorization.UpstreamRequestPolicy.ExecuteAsync(
                 async () =>
@@ -38,10 +38,6 @@ public sealed class UpstreamSelfCheckController(DfClientFactory clients) : Contr
                 },
                 elapsed_ms = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
             };
-        }
-        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
-        {
-            throw ApiErrors.UpstreamError($"DivingFish self-check failed: {exception.Message}");
-        }
+        }, "DivingFish self-check failed");
     }
 }

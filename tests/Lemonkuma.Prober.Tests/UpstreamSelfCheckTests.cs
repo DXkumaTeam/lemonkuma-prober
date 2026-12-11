@@ -169,10 +169,10 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
             new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
 
         HttpResponseMessage available =
-            await client.GetAsync("/api/upstream/divingfish/token-available?token=imp-1");
+            await client.GetAsync("/api/upstream/divingfish/token-available?import_token=imp-1");
         using JsonDocument availableBody = JsonDocument.Parse(await available.Content.ReadAsStringAsync());
         HttpResponseMessage missing =
-            await client.GetAsync("/api/upstream/divingfish/token-available?token=bad");
+            await client.GetAsync("/api/upstream/divingfish/token-available?import_token=bad");
         using JsonDocument missingBody = JsonDocument.Parse(await missing.Content.ReadAsStringAsync());
 
         Assert.Equal(HttpStatusCode.OK, available.StatusCode);

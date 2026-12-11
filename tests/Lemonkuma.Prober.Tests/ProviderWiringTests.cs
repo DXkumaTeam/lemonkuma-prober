@@ -235,10 +235,10 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
 
         using (IServiceScope sessionScope = factory.Services.CreateScope())
         {
-            BindingSessions sessions = sessionScope.ServiceProvider.GetRequiredService<BindingSessions>();
-            PendingBinding pending = (await sessions.TakeAsync(state))!;
+            PendingBindingStore store = sessionScope.ServiceProvider.GetRequiredService<PendingBindingStore>();
+            PendingBinding pending = (await store.TakeAsync(state))!;
             Assert.NotNull(pending);
-            await sessions.PutAsync(pending.UserId, pending.Provider, pending.Binding);
+            await store.PutAsync(pending.UserId, pending.Provider, pending.Binding);
             factory.Handler.Nonce = pending.Binding.Nonce;
         }
 
@@ -344,7 +344,7 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
 
         using (IServiceScope scope = factory.Services.CreateScope())
         {
-            await scope.ServiceProvider.GetRequiredService<BindingSessions>()
+            await scope.ServiceProvider.GetRequiredService<PendingBindingStore>()
                 .PutAsync(userId, ProberType.Lxns, start);
         }
 
@@ -354,7 +354,7 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
             LinkRow? _ = null;
             PendingBindingRow row = await context.PendingBindings.SingleAsync(x => x.Key == "state-pending");
             Assert.DoesNotContain("verifier", row.Payload);
-            PendingBinding? taken = await scope.ServiceProvider.GetRequiredService<BindingSessions>()
+            PendingBinding? taken = await scope.ServiceProvider.GetRequiredService<PendingBindingStore>()
                 .TakeAsync("state-pending");
             Assert.NotNull(taken);
             Assert.Equal("verifier", taken.Binding.CodeVerifier);
@@ -363,7 +363,7 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
 
         using (IServiceScope scope = factory.Services.CreateScope())
         {
-            Assert.Null(await scope.ServiceProvider.GetRequiredService<BindingSessions>()
+            Assert.Null(await scope.ServiceProvider.GetRequiredService<PendingBindingStore>()
                 .TakeAsync("state-pending"));
         }
     }

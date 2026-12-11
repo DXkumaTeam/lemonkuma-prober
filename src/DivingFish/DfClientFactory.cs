@@ -9,7 +9,7 @@ public sealed class DfClientFactory(IOptions<ProvidersOptions> options, Upstream
 {
     private TimeSpan Timeout => transport.Timeout ?? UpstreamRequestPolicy.Timeout(options.Value.RequestTimeoutSeconds);
 
-    public DfResourceClient Resource() => new(transport.WithDefaultTimeout(Timeout));
+    public DfResourceClient CreateResource() => new(transport.WithDefaultTimeout(Timeout));
 
-    public DfPersonalClient Personal(string importToken) => new(importToken, transport.WithDefaultTimeout(Timeout));
+    public DfPersonalClient CreatePersonal(string importToken) => new(importToken, transport.WithDefaultTimeout(Timeout));
 }

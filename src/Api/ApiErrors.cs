@@ -62,6 +62,19 @@ public static class ApiErrors
     public static ApiErrorException RateLimited(string message = "The quota is exhausted.",
         object? details = null) => new(429, ApiErrorCodes.RateLimited, message, details);
 
+    /// <summary>Projects a transport/timeout failure of an upstream client onto the 502 envelope.</summary>
+    public static async Task<T> Upstream<T>(Func<Task<T>> action, string what)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            throw UpstreamError($"{what}: {exception.Message}");
+        }
+    }
+
     /// <summary>Writes the same shape directly; used where a filter already owns the response.</summary>
     public static void Write(HttpContext context, int statusCode, string code, string message,
         object? details = null)

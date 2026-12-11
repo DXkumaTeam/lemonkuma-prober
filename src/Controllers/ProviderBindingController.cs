@@ -13,7 +13,7 @@ namespace Lemonkuma.Prober.Controllers;
 [ApiController]
 public sealed class ProviderBindingController(
     ProviderAuthorizerResolver authorizers,
-    BindingSessions sessions,
+    PendingBindingStore pendingBindings,
     ProviderLinkStore store,
     ICurrentUser currentUser) : ControllerBase
 {
@@ -37,7 +37,7 @@ public sealed class ProviderBindingController(
             IProviderAuthorizer authorizer = authorizers.Get(kind);
             BindingStart binding = await authorizer.BeginBindingAsync(access.UserId.ToString(),
                 form["binding_label"].ToString(), cancellationToken);
-            await sessions.PutAsync(access.UserId, kind, binding, cancellationToken);
+            await pendingBindings.PutAsync(access.UserId, kind, binding, cancellationToken);
 
             return new JsonResult(new
             {
@@ -71,7 +71,7 @@ public sealed class ProviderBindingController(
         }
 
         IFormCollection form = await Request.ReadFormAsync(cancellationToken);
-        PendingBinding? pending = await sessions.TakeAsync(form["device_code"].ToString(), cancellationToken);
+        PendingBinding? pending = await pendingBindings.TakeAsync(form["device_code"].ToString(), cancellationToken);
         if (pending is null || pending.Provider != kind)
         {
             return BadRequest(new { error = "unknown_binding", error_description = "Start the binding again." });
@@ -84,7 +84,7 @@ public sealed class ProviderBindingController(
             if (state != ProviderBindingState.Completed)
             {
                 // Keep the binding alive for the next poll.
-                await sessions.PutAsync(pending.UserId, kind, pending.Binding, cancellationToken);
+                await pendingBindings.PutAsync(pending.UserId, kind, pending.Binding, cancellationToken);
                 return new JsonResult(new { state = state.ToString() });
             }
 
@@ -112,7 +112,7 @@ public sealed class ProviderBindingController(
     [HttpGet("/oauth/callback/lxns")]
     public async Task<IActionResult> LxnsCallback(string? code, string? state, CancellationToken cancellationToken)
     {
-        PendingBinding? pending = await sessions.TakeAsync(state, cancellationToken);
+        PendingBinding? pending = await pendingBindings.TakeAsync(state, cancellationToken);
         if (pending is null || pending.Provider != ProberType.Lxns)
         {
             return BadRequest(new { error = "unknown_binding", error_description = "Start the binding again." });

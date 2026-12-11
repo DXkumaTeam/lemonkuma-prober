@@ -24,7 +24,7 @@ public static class ProviderIntegrationExtensions
     {
         services.Configure<ProvidersOptions>(configuration.GetSection(SectionName));
         services.AddSingleton<ProviderRuntime>();
-        services.AddScoped<BindingSessions>();
+        services.AddScoped<PendingBindingStore>();
         services.AddSingleton<ProviderAuthorizerResolver>();
         services.AddScoped<ProviderLinkStore>();
         services.AddScoped<ProviderTokenStore>();

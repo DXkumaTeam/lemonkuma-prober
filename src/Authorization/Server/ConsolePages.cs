@@ -10,19 +10,21 @@ public static class ConsolePages
 {
     private static readonly HtmlEncoder Encoder = HtmlEncoder.Create(UnicodeRanges.All);
 
-    public static string Index(IEnumerable<App> owned, IEnumerable<App> pending, bool admin, string? notice)
+    public static string Index(string prefix, IEnumerable<App> owned, IEnumerable<App> pending, bool admin,
+        string? notice)
     {
         StringBuilder body = new();
         body.Append("<h1>应用控制台</h1>");
         Notice(body, notice);
-        body.Append("<p><a href=\"/console/apps/new\">新建应用</a></p>");
+        body.Append("<p><a href=\"").Append(Encoder.Encode(prefix)).Append("/console/apps/new\">新建应用</a></p>");
 
         if (owned.Any())
         {
             body.Append("<h2>我的应用</h2><ul>");
             foreach (App app in owned)
             {
-                body.Append("<li><a href=\"/console/apps/").Append(app.Id).Append("\">")
+                body.Append("<li><a href=\"").Append(Encoder.Encode(prefix)).Append("/console/apps/")
+                    .Append(app.Id).Append("\">")
                     .Append(Encoder.Encode(app.Name)).Append("</a> <span class=\"muted\">")
                     .Append(app.ReviewState).Append(" · ").Append(Encoder.Encode(app.ClientId))
                     .Append("</span></li>");
@@ -46,7 +48,7 @@ public static class ConsolePages
                     body.Append("<li>").Append(Encoder.Encode(app.Name)).Append(" <span class=\"muted\">")
                         .Append(Encoder.Encode(app.ClientId)).Append(" · ")
                         .Append(string.Join(", ", app.Scopes.Select(x => x.Scope))).Append("</span>")
-                        .Append(ReviewForm(app.Id)).Append("</li>");
+                        .Append(ReviewForm(prefix, app.Id)).Append("</li>");
                 }
 
                 body.Append("</ul>");
@@ -56,8 +58,8 @@ public static class ConsolePages
         return Layout("应用控制台", body.ToString());
     }
 
-    public static string Form(App? app, IReadOnlyList<string> redirectUris, string? secret, string? error,
-        string? notice)
+    public static string Form(string prefix, App? app, IReadOnlyList<string> redirectUris, string? secret,
+        string? error, string? notice)
     {
         bool creating = app is null;
         HashSet<string> selected = app?.Scopes.Select(x => x.Scope.ToString()).ToHashSet() ?? [];
@@ -75,7 +77,7 @@ public static class ConsolePages
                 .Append(Encoder.Encode(secret)).Append("</code></p>");
         }
 
-        body.Append("<form method=\"post\" action=\"/console/apps")
+        body.Append("<form method=\"post\" action=\"").Append(Encoder.Encode(prefix)).Append("/console/apps")
             .Append(creating ? "" : "/" + app!.Id).Append("\">");
         body.Append("<label class=\"block\">名称 <input name=\"name\" maxlength=\"20\" required value=\"")
             .Append(Encoder.Encode(app?.Name ?? "")).Append("\"></label>");
@@ -122,24 +124,27 @@ public static class ConsolePages
                 .Append(Encoder.Encode(app.ClientId)).Append("</code></p>");
             if (app.DeploymentKind == DeploymentKind.Confidential)
             {
-                body.Append("<form method=\"post\" action=\"/console/apps/").Append(app.Id)
+                body.Append("<form method=\"post\" action=\"").Append(Encoder.Encode(prefix)).Append("/console/apps/")
+                    .Append(app.Id)
                     .Append("/secret\"><button>重建 client_secret</button></form>");
             }
 
-            body.Append("<form method=\"post\" action=\"/console/apps/").Append(app.Id)
+            body.Append("<form method=\"post\" action=\"").Append(Encoder.Encode(prefix)).Append("/console/apps/")
+                .Append(app.Id)
                 .Append("/delete\" onsubmit=\"return confirm('删除应用并撤销其全部授权？')\">")
                 .Append("<button>删除应用</button></form>");
         }
 
-        body.Append("<p><a href=\"/console\">返回</a></p>");
+        body.Append("<p><a href=\"").Append(Encoder.Encode(prefix)).Append("/console\">返回</a></p>");
         return Layout(creating ? "新建应用" : "编辑应用", body.ToString());
     }
 
-    public static string Message(string title, string text) =>
-        Layout(title, $"<h1>{Encoder.Encode(title)}</h1><p>{Encoder.Encode(text)}</p><p><a href=\"/console\">返回控制台</a></p>");
+    public static string Message(string prefix, string title, string text) =>
+        Layout(title, $"<h1>{Encoder.Encode(title)}</h1><p>{Encoder.Encode(text)}</p>" +
+            $"<p><a href=\"{Encoder.Encode(prefix)}/console\">返回控制台</a></p>");
 
-    private static string ReviewForm(Guid appId) =>
-        $"<form method=\"post\" action=\"/console/apps/{appId}/review\">" +
+    private static string ReviewForm(string prefix, Guid appId) =>
+        $"<form method=\"post\" action=\"{Encoder.Encode(prefix)}/console/apps/{appId}/review\">" +
         "<button name=\"decision\" value=\"approve\">通过</button> " +
         "<button name=\"decision\" value=\"reject\">拒绝</button></form>";
 

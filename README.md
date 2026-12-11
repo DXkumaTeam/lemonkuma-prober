@@ -52,6 +52,31 @@ docker compose up --build
 - `keys` 卷挂到 `/app/keys`（`DataProtection__KeysPath`）。**必须持久化**：库里的上游刷新令牌与
   待处理绑定都以数据保护密钥加密，丢卷等于全部作废。Personal Token 只存哈希，不受影响。
 
+### 反向代理与子路径
+
+应用可挂在域名根，也可挂在前缀下（如 `/v1`）。挂前缀时设置 `Hosting__PathBase=/v1` 与
+`OAuth__Issuer=https://<域名>/v1`，页面链接、发现文档与 OpenAPI 都会带上它。代理要转发
+`X-Forwarded-Proto`/`Host`/`Prefix`；`X-Forwarded-*` 默认只信任回环来源，代理在别的容器或机器时
+设 `Hosting__TrustAnyProxy=true`（此时应用端口不要直接暴露）。nginx 例：
+
+```nginx
+location /v1/ {
+    proxy_pass http://app:8080/v1/;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Prefix /v1;
+}
+# RFC 8414 的插入式发现路径挂在域名根，也要转给应用。
+location /.well-known/ {
+    proxy_pass http://app:8080/.well-known/;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+}
+```
+
+OpenAPI 与发现文档在 `https://<域名>/v1/openapi.json`、`https://<域名>/v1/.well-known/…`；
+容器内的 `/health` 探针不受影响。
+
 ## 配置
 
 环境变量用双下划线对应配置节（`OAuth__AdminUsers__0` → `OAuth:AdminUsers[0]`）。
@@ -59,7 +84,9 @@ docker compose up --build
 | 配置 | 默认 | 说明 |
 | --- | --- | --- |
 | `ConnectionStrings:Postgres` | `Host=localhost;Database=lemonkuma` | 必填于部署 |
-| `OAuth:Issuer` | 按请求推断 | 对外发行人地址；反向代理后必须显式设置 |
+| `OAuth:Issuer` | 按请求推断 | 对外发行人地址；反向代理后必须显式设置，含子路径前缀 |
+| `Hosting:PathBase` | 空（域名根） | 反代挂载前缀，如 `/v1`；链接与发现文档会带上它 |
+| `Hosting:TrustAnyProxy` | `false` | 信任任意来源的 `X-Forwarded-*`；代理在回环地址外时设 `true` |
 | `OAuth:AdminUsers` | 空 | 控制台里可批准/拒绝待审应用的用户名 |
 | `OAuth:ThirdPartyAppsEnabled` | `true` | 置 `false` 只留 Personal Token 自用 |
 | `OAuth:UnreviewedAuthorizedUserCap` | `50` | 未审核应用可绑定的用户上限（ADR-0006） |

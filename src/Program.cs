@@ -1,9 +1,11 @@
+using Lemonkuma.Prober;
 using Lemonkuma.Prober.Api;
 using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Prober.Authorization.Hosting;
 using Lemonkuma.Prober.Mcp;
 using Lemonkuma.Prober.Persistence;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,6 +19,19 @@ builder.Services.AddCors(options =>
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddDbContextCheck<ProberDbContext>();
+// The proxy terminates TLS and may mount the app under a prefix; headers supply scheme, host and
+// prefix. Only loopback peers are trusted unless configured otherwise.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto |
+        ForwardedHeaders.XForwardedHost | ForwardedHeaders.XForwardedPrefix;
+    if (builder.Configuration.GetValue("Hosting:TrustAnyProxy", false))
+    {
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    }
+});
+builder.Services.Configure<HostingOptions>(builder.Configuration.GetSection("Hosting"));
 
 builder.Services.AddDbContext<ProberDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
@@ -35,6 +50,15 @@ builder.Services.AddMcpServer()
     .WithTools<McpTools>();
 
 var app = builder.Build();
+
+// Apply the forwarded scheme/host/prefix before anything generates URLs, then pin the configured
+// path base. A stripping proxy sends no prefix header, so configure Hosting:PathBase there too.
+app.UseForwardedHeaders();
+string pathBase = builder.Configuration["Hosting:PathBase"]?.Trim('/') ?? "";
+if (pathBase.Length > 0)
+{
+    app.UsePathBase("/" + pathBase);
+}
 
 if (builder.Configuration.GetValue("Database:MigrateOnStart", false))
 {

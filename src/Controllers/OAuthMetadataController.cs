@@ -1,16 +1,28 @@
 using Lemonkuma.Prober.Authorization.Server;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace Lemonkuma.Prober.Controllers;
 
 [ApiController]
-public sealed class OAuthMetadataController(IIssuerProvider issuer, SigningKeyService keys) : ControllerBase
+public sealed class OAuthMetadataController(IIssuerProvider issuer, SigningKeyService keys,
+    IOptions<HostingOptions> hosting) : ControllerBase
 {
     [HttpGet("/.well-known/openid-configuration")]
     public IActionResult OpenIdConfiguration() => Document(openid: true);
 
     [HttpGet("/.well-known/oauth-authorization-server")]
     public IActionResult AuthorizationServer() => Document(openid: false);
+
+    /// <summary>RFC 8414 inserts the issuer's path before the well-known name; accept that spelling.</summary>
+    [HttpGet("/.well-known/oauth-authorization-server/{**suffix}")]
+    public IActionResult AuthorizationServerAtPath(string suffix)
+    {
+        string configured = hosting.Value.PathBase?.Trim('/') ?? "";
+        return string.Equals(suffix.Trim('/'), configured, StringComparison.OrdinalIgnoreCase)
+            ? Document(openid: false)
+            : NotFound();
+    }
 
     [HttpGet("/.well-known/jwks.json")]
     public async Task<IActionResult> Jwks(CancellationToken cancellationToken) =>

@@ -23,6 +23,8 @@ public sealed class AppConsoleController(
 {
     private static readonly HashSet<string> s_allScopes = [.. ScopeWire.All];
 
+    private string Pfx => Request.PathBase.Value ?? "";
+
     /// <summary>A personal-token-only instance has nothing for the console to manage.</summary>
     public void OnActionExecuting(ActionExecutingContext context)
     {
@@ -33,7 +35,7 @@ public sealed class AppConsoleController(
 
         context.Result = new ContentResult
         {
-            Content = ConsolePages.Message("第三方应用已关闭", "本实例只提供 Personal Token。"),
+            Content = ConsolePages.Message(Pfx, "第三方应用已关闭", "本实例只提供 Personal Token。"),
             ContentType = "text/html; charset=utf-8",
             StatusCode = 403,
         };
@@ -49,7 +51,7 @@ public sealed class AppConsoleController(
         PersistenceUser? user = await currentUser.GetAsync(Request, cancellationToken);
         if (user is null)
         {
-            return Html(ConsolePages.Message("应用控制台", "请先登录。"), 401);
+            return Html(ConsolePages.Message(Pfx, "应用控制台", "请先登录。"), 401);
         }
 
         List<App> owned = await context.Apps.Include(x => x.Scopes)
@@ -61,7 +63,7 @@ public sealed class AppConsoleController(
                 .Where(x => x.ReviewState == ReviewState.Pending)
                 .OrderBy(x => x.CreatedAt).ToListAsync(cancellationToken)
             : [];
-        return Html(ConsolePages.Index(owned, pending, admin, Request.Query["notice"].ToString() is { Length: > 0 } notice
+        return Html(ConsolePages.Index(Pfx, owned, pending, admin, Request.Query["notice"].ToString() is { Length: > 0 } notice
             ? notice
             : null));
     }
@@ -71,10 +73,10 @@ public sealed class AppConsoleController(
     {
         if (await currentUser.GetAsync(Request, cancellationToken) is null)
         {
-            return Html(ConsolePages.Message("应用控制台", "请先登录。"), 401);
+            return Html(ConsolePages.Message(Pfx, "应用控制台", "请先登录。"), 401);
         }
 
-        return Html(ConsolePages.Form(null, [], null, null, null));
+        return Html(ConsolePages.Form(Pfx, null, [], null, null, null));
     }
 
     [HttpPost("/console/apps")]
@@ -83,13 +85,13 @@ public sealed class AppConsoleController(
         PersistenceUser? user = await currentUser.GetAsync(Request, cancellationToken);
         if (user is null)
         {
-            return Html(ConsolePages.Message("应用控制台", "请先登录。"), 401);
+            return Html(ConsolePages.Message(Pfx, "应用控制台", "请先登录。"), 401);
         }
 
         Validate result = await ReadAsync(null, cancellationToken);
         if (result.Error is not null)
         {
-            return Html(ConsolePages.Form(null, result.RedirectUris, null, result.Error, null), 400);
+            return Html(ConsolePages.Form(Pfx, null, result.RedirectUris, null, result.Error, null), 400);
         }
 
         string clientId = "lk_" + Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(12));
@@ -124,7 +126,7 @@ public sealed class AppConsoleController(
         app.Authorizations.Add(new Persistence.Authorization { UserId = user.Id });
         context.Apps.Add(app);
         await context.SaveChangesAsync(cancellationToken);
-        return Html(ConsolePages.Form(app, result.RedirectUris, secret, null,
+        return Html(ConsolePages.Form(Pfx, app, result.RedirectUris, secret, null,
             app.ReviewState == ReviewState.Pending ? "含写权限，已提交审核。" : null));
     }
 
@@ -136,11 +138,11 @@ public sealed class AppConsoleController(
         if (app is null)
         {
             return user is null
-                ? Html(ConsolePages.Message("应用控制台", "请先登录。"), 401)
-                : Html(ConsolePages.Message("应用控制台", "应用不存在。"), 404);
+                ? Html(ConsolePages.Message(Pfx, "应用控制台", "请先登录。"), 401)
+                : Html(ConsolePages.Message(Pfx, "应用控制台", "应用不存在。"), 404);
         }
 
-        return Html(ConsolePages.Form(app, app.RedirectUris.Select(x => x.Uri).ToList(), null, null,
+        return Html(ConsolePages.Form(Pfx, app, app.RedirectUris.Select(x => x.Uri).ToList(), null, null,
             Request.Query["notice"].ToString() is { Length: > 0 } notice ? notice : null));
     }
 
@@ -152,14 +154,14 @@ public sealed class AppConsoleController(
         if (app is null)
         {
             return user is null
-                ? Html(ConsolePages.Message("应用控制台", "请先登录。"), 401)
-                : Html(ConsolePages.Message("应用控制台", "应用不存在。"), 404);
+                ? Html(ConsolePages.Message(Pfx, "应用控制台", "请先登录。"), 401)
+                : Html(ConsolePages.Message(Pfx, "应用控制台", "应用不存在。"), 404);
         }
 
         Validate result = await ReadAsync(app, cancellationToken);
         if (result.Error is not null)
         {
-            return Html(ConsolePages.Form(app, result.RedirectUris, null, result.Error, null), 400);
+            return Html(ConsolePages.Form(Pfx, app, result.RedirectUris, null, result.Error, null), 400);
         }
 
         bool writeAdded = result.HasWrite &&
@@ -208,19 +210,19 @@ public sealed class AppConsoleController(
         App? app = user is null ? null : await OwnedAsync(id, user.Id, cancellationToken);
         if (app is null)
         {
-            return Html(ConsolePages.Message("应用控制台", "应用不存在。"), 404);
+            return Html(ConsolePages.Message(Pfx, "应用控制台", "应用不存在。"), 404);
         }
 
         if (app.DeploymentKind != DeploymentKind.Confidential)
         {
-            return Html(ConsolePages.Form(app, app.RedirectUris.Select(x => x.Uri).ToList(), null,
+            return Html(ConsolePages.Form(Pfx, app, app.RedirectUris.Select(x => x.Uri).ToList(), null,
                 "公开客户端没有 secret。", null), 400);
         }
 
         string secret = NewSecret();
         app.ClientSecretHash = TokenHasher.Hash(secret);
         await context.SaveChangesAsync(cancellationToken);
-        return Html(ConsolePages.Form(app, app.RedirectUris.Select(x => x.Uri).ToList(), secret, null,
+        return Html(ConsolePages.Form(Pfx, app, app.RedirectUris.Select(x => x.Uri).ToList(), secret, null,
             "旧 secret 立即失效。"));
     }
 
@@ -231,7 +233,7 @@ public sealed class AppConsoleController(
         App? app = user is null ? null : await OwnedAsync(id, user.Id, cancellationToken);
         if (app is null)
         {
-            return Html(ConsolePages.Message("应用控制台", "应用不存在。"), 404);
+            return Html(ConsolePages.Message(Pfx, "应用控制台", "应用不存在。"), 404);
         }
 
         context.Apps.Remove(app);
@@ -246,13 +248,13 @@ public sealed class AppConsoleController(
         PersistenceUser? user = await currentUser.GetAsync(Request, cancellationToken);
         if (user is null || !IsAdmin(user))
         {
-            return Html(ConsolePages.Message("应用控制台", "需要管理员身份。"), 403);
+            return Html(ConsolePages.Message(Pfx, "应用控制台", "需要管理员身份。"), 403);
         }
 
         App? app = await context.Apps.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (app is null)
         {
-            return Html(ConsolePages.Message("应用控制台", "应用不存在。"), 404);
+            return Html(ConsolePages.Message(Pfx, "应用控制台", "应用不存在。"), 404);
         }
 
         IFormCollection form = await Request.ReadFormAsync(cancellationToken);

@@ -53,7 +53,8 @@ else
 }
 
 // The schema is part of the self-documenting REST contract (ADR-0002); serve it outside dev too.
-app.MapOpenApi();
+// One document, so a stable unversioned path; a second version would add its own mapping.
+app.MapOpenApi("/openapi.json");
 
 app.UseCors();
 

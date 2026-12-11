@@ -123,7 +123,7 @@ public sealed class PersonalOnlyApiTests(PersonalOnlyApiFactory factory)
         HttpResponseMessage console = await client.GetAsync("/console");
         Assert.Equal(HttpStatusCode.Forbidden, console.StatusCode);
         Assert.Contains("第三方应用已关闭", await console.Content.ReadAsStringAsync());
-        Assert.Contains("openapi", await client.GetStringAsync("/openapi/v1.json"));
+        Assert.Contains("openapi", await client.GetStringAsync("/openapi.json"));
 
         // Personal tokens still issue and work.
         User personal = await ((ApiFactory)factory).CreateUserAsync("personal-only");
@@ -477,7 +477,7 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
 
-        HttpResponseMessage response = await client.GetAsync("/openapi/v1.json");
+        HttpResponseMessage response = await client.GetAsync("/openapi.json");
         string body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

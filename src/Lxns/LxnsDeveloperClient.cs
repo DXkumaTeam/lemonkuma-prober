@@ -3,7 +3,8 @@ using Lemonkuma.Prober.Lxns.Models;
 
 namespace Lemonkuma.Prober.Lxns;
 
-public class LxnsDeveloperClient(string token) : LxnsDataClient("Authorization", token)
+public class LxnsDeveloperClient(string token, HttpMessageHandler? handler = null, TimeSpan? timeout = null)
+    : LxnsDataClient("Authorization", token, handler, timeout)
 {
     public async Task CreateOrUpdateAsync(Player player, CancellationToken cancellationToken = default) =>
         await PostAsync("/api/v0/maimai/player", player, cancellationToken);
@@ -80,9 +81,28 @@ public class LxnsDeveloperClient(string token) : LxnsDataClient("Authorization",
         $"/api/v0/maimai/player/{friendCode}/score/history?song_id={id}&song_type={type.ToString().ToLower()}&level_index={(int)difficulty}",
         cancellationToken);
 
+    /// <summary>Progress toward one catalog item; the item itself comes back as the typed model.</summary>
+    public async Task<TCollection> GetCollectionProgressAsync<TCollection>(long friendCode,
+        CollectionType type, int id, CancellationToken cancellationToken = default)
+        where TCollection : Collection =>
+        await GetAsync<TCollection>(
+            $"/api/v0/maimai/player/{friendCode}/{type.ToString().ToLowerInvariant()}/{id}", cancellationToken);
+
     public async Task<NamePlate> GetNamePlateProgressAsync(long friendCode, int id,
         CancellationToken cancellationToken = default) =>
-        await GetAsync<NamePlate>($"/api/v0/maimai/player/{friendCode}/plate/{id}", cancellationToken);
+        await GetCollectionProgressAsync<NamePlate>(friendCode, CollectionType.Plate, id, cancellationToken);
+
+    public async Task<Icon> GetIconProgressAsync(long friendCode, int id,
+        CancellationToken cancellationToken = default) =>
+        await GetCollectionProgressAsync<Icon>(friendCode, CollectionType.Icon, id, cancellationToken);
+
+    public async Task<Frame> GetFrameProgressAsync(long friendCode, int id,
+        CancellationToken cancellationToken = default) =>
+        await GetCollectionProgressAsync<Frame>(friendCode, CollectionType.Frame, id, cancellationToken);
+
+    public async Task<Trophy> GetTrophyProgressAsync(long friendCode, int id,
+        CancellationToken cancellationToken = default) =>
+        await GetCollectionProgressAsync<Trophy>(friendCode, CollectionType.Trophy, id, cancellationToken);
 
     public async Task
         UploadFromHtmlAsync(long friendCode, string html, CancellationToken cancellationToken = default) =>

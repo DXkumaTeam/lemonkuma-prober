@@ -134,6 +134,15 @@ public record Player
     public async Task<NamePlate> GetNamePlateProgressAsync(int id, CancellationToken cancellationToken = default) =>
         await Client!.GetNamePlateProgressAsync(FriendCode, id, cancellationToken);
 
+    public async Task<Icon> GetIconProgressAsync(int id, CancellationToken cancellationToken = default) =>
+        await Client!.GetIconProgressAsync(FriendCode, id, cancellationToken);
+
+    public async Task<Frame> GetFrameProgressAsync(int id, CancellationToken cancellationToken = default) =>
+        await Client!.GetFrameProgressAsync(FriendCode, id, cancellationToken);
+
+    public async Task<Trophy> GetTrophyProgressAsync(int id, CancellationToken cancellationToken = default) =>
+        await Client!.GetTrophyProgressAsync(FriendCode, id, cancellationToken);
+
     public async Task UploadFromHtmlAsync(string html, CancellationToken cancellationToken = default) =>
         await Client!.UploadFromHtmlAsync(FriendCode, html, cancellationToken);
 }

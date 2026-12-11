@@ -1,0 +1,65 @@
+using Lemonkuma.Prober.Lxns;
+using Lemonkuma.Prober.Lxns.Enums;
+using Lemonkuma.Prober.Lxns.Models;
+using Xunit;
+
+namespace Lemonkuma.Prober.Tests;
+
+public class LxnsCollectionProgressTests
+{
+    private const string PlateJson = """{"success":true,"code":200,"data":{"id":7,"name":"p","genre":"g"}}""";
+    private const string IconJson = """{"success":true,"code":200,"data":{"id":8,"name":"i","genre":"g"}}""";
+    private const string FrameJson = """{"success":true,"code":200,"data":{"id":9,"name":"f","genre":"g"}}""";
+    private const string TrophyJson = """{"success":true,"code":200,"data":{"id":10,"name":"t","genre":"g"}}""";
+
+    [Theory]
+    [InlineData(CollectionType.Plate, PlateJson, 7, "/api/v0/maimai/player/123/plate/7")]
+    [InlineData(CollectionType.Icon, IconJson, 8, "/api/v0/maimai/player/123/icon/8")]
+    [InlineData(CollectionType.Frame, FrameJson, 9, "/api/v0/maimai/player/123/frame/9")]
+    [InlineData(CollectionType.Trophy, TrophyJson, 10, "/api/v0/maimai/player/123/trophy/10")]
+    public async Task EveryCollectionTypeUsesItsOwnWireName(CollectionType type, string json, int id,
+        string expectedPath)
+    {
+        RecordingHandler handler = new();
+        handler.Respond(json: json);
+        LxnsDeveloperClient client = new("token", handler);
+
+        Collection progress = await client.GetCollectionProgressAsync<Collection>(123, type, id);
+
+        Assert.Equal(expectedPath, Assert.Single(handler.Requests).Path);
+        Assert.False(string.IsNullOrEmpty(progress.Name));
+    }
+
+    [Fact]
+    public async Task PlateConvenienceStillWorks()
+    {
+        RecordingHandler handler = new();
+        handler.Respond(json: PlateJson);
+
+        NamePlate plate = await new LxnsDeveloperClient("token", handler).GetNamePlateProgressAsync(42, 7);
+
+        Assert.Equal(7, plate.Id);
+        Assert.Equal("/api/v0/maimai/player/42/plate/7", Assert.Single(handler.Requests).Path);
+    }
+
+    [Fact]
+    public async Task PlayerWrappersCoverEveryType()
+    {
+        RecordingHandler handler = new();
+        handler.Respond(json: """{"success":true,"code":200,"data":{"name":"p","rating":1,"friend_code":55,"course_rank":0,"class_rank":0,"star":0}}""");
+        handler.Respond(json: IconJson);
+        handler.Respond(json: FrameJson);
+        handler.Respond(json: TrophyJson);
+        LxnsDeveloperClient client = new("token", handler);
+        Player player = await client.GetPlayerAsync(55);
+
+        await player.GetIconProgressAsync(8);
+        await player.GetFrameProgressAsync(9);
+        await player.GetTrophyProgressAsync(10);
+
+        Assert.Equal(
+            ["/api/v0/maimai/player/55/icon/8", "/api/v0/maimai/player/55/frame/9",
+             "/api/v0/maimai/player/55/trophy/10"],
+            handler.Requests.Skip(1).Select(x => x.Path));
+    }
+}

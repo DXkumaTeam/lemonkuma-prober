@@ -413,6 +413,19 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
     }
 
     [Fact]
+    public async Task OpenApiDocumentStillRenders()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+
+        HttpResponseMessage response = await client.GetAsync("/openapi/v1.json");
+        string body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("\"openapi\"", body);
+    }
+
+    [Fact]
     public async Task OAuthEndpointsKeepTheirOwnErrorBody()
     {
         factory.ResetDatabase();

@@ -47,12 +47,12 @@ public sealed class AppConsoleController(
             return Error(401, "请先登录。");
         }
 
-        List<App> owned = await context.Apps.Include(x => x.Scopes)
+        List<App> owned = await context.Apps.Include(x => x.Scopes).Include(x => x.RedirectUris)
             .Where(x => x.Authorizations.Any(a => a.UserId == user.Id))
             .OrderBy(x => x.Name).ToListAsync(cancellationToken);
         bool admin = IsAdmin(user);
         List<App> pending = admin
-            ? await context.Apps.Include(x => x.Scopes)
+            ? await context.Apps.Include(x => x.Scopes).Include(x => x.RedirectUris)
                 .Where(x => x.ReviewState == ReviewState.Pending)
                 .OrderBy(x => x.CreatedAt).ToListAsync(cancellationToken)
             : [];
@@ -337,7 +337,7 @@ public sealed class AppConsoleController(
         homepage = app.Homepage,
         deploymentKind = app.DeploymentKind.ToString(),
         reviewState = app.ReviewState.ToString(),
-        scopes = app.Scopes.Select(x => x.Scope.ToString()),
+        scopes = app.Scopes.Select(x => ScopeWire.ToWire(x.Scope)),
         redirectUris = app.RedirectUris.Select(x => x.Uri),
         secret,
         notice,

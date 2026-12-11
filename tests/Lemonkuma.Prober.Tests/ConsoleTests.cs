@@ -91,7 +91,15 @@ public sealed class ConsoleTests(OAuthFactory factory) : IClassFixture<OAuthFact
         using (JsonDocument document = await ReadAsync(edit))
         {
             Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("secret").ValueKind);
-        }
+		}
+
+		HttpResponseMessage list = await client.GetAsync("/api/apps");
+		using (JsonDocument document = await ReadAsync(list))
+		{
+			JsonElement owned = document.RootElement.GetProperty("owned")[0];
+			Assert.Equal(ScopeWire.ProfileRead, owned.GetProperty("scopes")[0].GetString());
+			Assert.Equal("https://app.example/callback", owned.GetProperty("redirectUris")[0].GetString());
+		}
 
         HttpResponseMessage consent = await AuthorizeAsync(client, clientId, ScopeWire.ProfileRead);
         Assert.Equal(HttpStatusCode.OK, consent.StatusCode);

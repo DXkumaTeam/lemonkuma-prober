@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Lemonkuma.Prober.Migrations
 {
     [DbContext(typeof(ProberDbContext))]
-    [Migration("20261210163825_Initial")]
+    [Migration("20261211032148_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
@@ -495,6 +495,11 @@ namespace Lemonkuma.Prober.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CredentialKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<string>("ProtectedRefreshToken")
                         .HasMaxLength(1024)

@@ -30,6 +30,13 @@ public enum ProviderLinkState
     Revoked,
 }
 
+/// <summary>How a link authenticates upstream. Personal keys are an import-only migration path.</summary>
+public enum CredentialKind
+{
+    OAuth,
+    PersonalKey,
+}
+
 public enum DeviceCodeState
 {
     Pending,

@@ -63,3 +63,7 @@ _Avoid_: 把它当认证凭据。
 **掩码（MASKED）**:
 跨用户查看时服务端的可见性决定：看他人一律 `may_masked=true`；目标上游权限失效（`NeedsPermission`）时返回 `MASKED` 而不给半份数据，看自己不受影响。
 _Avoid_: 与 bot 本地的 `allow_other` 开关混同；把掩码说成 404。
+
+**个人密钥导入（PersonalKey）**:
+迁移期能力：bot 用应用身份为已绑定 `ref:` 的用户提交存量 Lxns 个人密钥，验证后加密存成 `CredentialKind=PersonalKey` 的链接，请求时以 `X-User-Token` 发送；不会覆盖有效 OAuth 链接。
+_Avoid_: 当成长期的第二种授权方式；与 `lpt_` Personal Token 混用。

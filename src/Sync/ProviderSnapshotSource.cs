@@ -4,9 +4,11 @@ using Lemonkuma.Prober.Common;
 using Lemonkuma.Prober.DivingFish;
 using Lemonkuma.Prober.DivingFish.Models;
 using Lemonkuma.Prober.Lxns;
+using Lemonkuma.Prober.Persistence;
 using CommonPlayer = Lemonkuma.Prober.Common.User;
 using CommonRecord = Lemonkuma.Prober.Common.Record;
 using ELink = Lemonkuma.Prober.Persistence.ProviderLink;
+using IdentityLink = Lemonkuma.Prober.Authorization.ProviderLink;
 using LxnsPlayer = Lemonkuma.Prober.Lxns.Models.Player;
 using LxnsRecord = Lemonkuma.Prober.Lxns.Models.Record;
 
@@ -79,13 +81,35 @@ public sealed class LxnsSnapshotSource(LxnsDataSession session, IRecordNormalize
     }
 }
 
+/// <summary>An imported Lxns personal key; no refresh happens, so a 401 is final.</summary>
+public sealed class LxnsPersonalSnapshotSource(string personalKey, IRecordNormalizer normalizer,
+    HttpMessageHandler? handler = null) : IProviderSnapshotSource
+{
+    public ProberType Provider => ProberType.Lxns;
+
+    public async Task<PlayerSnapshot> FetchAsync(CancellationToken cancellationToken = default)
+    {
+        LxnsPersonalClient client = new(personalKey, handler);
+        LxnsPlayer player = await client.GetPlayerAsync(null!, cancellationToken);
+        List<LxnsRecord> records = await client.GetRecordsAsync(cancellationToken);
+        return new(normalizer.Normalize(player), [.. records.Select(normalizer.Normalize)]);
+    }
+}
+
 /// <summary>Builds the matching source for a linked row, sharing the provider's authorizer.</summary>
-public class ProviderSnapshotSourceFactory(ProviderAuthorizerResolver authorizers)
+public class ProviderSnapshotSourceFactory(ProviderAuthorizerResolver authorizers, SecretProtector protector)
 {
     public virtual IProviderSnapshotSource Create(ELink link)
     {
-        ProviderLink identity = new(link.UserId.ToString(), link.Subject);
+        IdentityLink identity = new(link.UserId.ToString(), link.Subject);
         IRecordNormalizer normalizer = new ConvertingRecordNormalizer();
+        if (link.Provider == ProberType.Lxns && link.CredentialKind == CredentialKind.PersonalKey)
+        {
+            string key = protector.Unprotect(link.ProtectedRefreshToken
+                ?? throw new InvalidOperationException("Personal-key link has no stored key."));
+            return new LxnsPersonalSnapshotSource(key, normalizer);
+        }
+
         return link.Provider switch
         {
             ProberType.DivingFish => new DivingFishSnapshotSource(

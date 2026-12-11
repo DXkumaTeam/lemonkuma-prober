@@ -16,3 +16,7 @@ DivingFish 侧注册为机密客户端，只用 `on-behalf-of` 换 5 分钟票�
 - `consent_required`、`slow_down`、`invalid_token` 成为同步链路的一等状态，需要退避与重试策略，不能当异常抛。
 - 每个玩家对每个上游都有一条可能失效的授权；同步的「可执行」判定要先查 `ProviderLink`。
 - 令牌换取有小时配额，缓存与复用是正确性要求，不是优化。
+
+## Addendum: importing existing Lxns personal keys (#17)
+
+The bot already holds Lxns personal keys for a cohort of users, so re-running the browser flow for all of them is a one-off migration cost rather than the long-term shape. `POST /links/lxns/import` accepts `{external_id, personal_token}` from an app token bound to that `ref:`, verifies the key with one player read, and stores it encrypted on a `CredentialKind=PersonalKey` link whose subject is `key:<friend_code>`. Personal-key links have no refresh: the stored key is the token on every call, sent as `X-User-Token`, and a 401 moves the link to `NeedsReexchange` without a retry. A live OAuth link for the same user is never overwritten; re-importing a personal key replaces the stored key. OAuth stays the default, and both providers' sync sources branch on the credential kind.

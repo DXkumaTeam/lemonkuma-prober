@@ -2,7 +2,8 @@ using Lemonkuma.Prober.Lxns.Models;
 
 namespace Lemonkuma.Prober.Lxns;
 
-public class LxnsPersonalClient(string userToken) : LxnsDataClient("X-User-Token", userToken)
+public class LxnsPersonalClient(string userToken, HttpMessageHandler? handler = null)
+    : LxnsDataClient("X-User-Token", userToken, handler)
 {
     public async Task<Player> GetPlayerAsync(LxnsDeveloperClient client, CancellationToken cancellationToken = default)
     {

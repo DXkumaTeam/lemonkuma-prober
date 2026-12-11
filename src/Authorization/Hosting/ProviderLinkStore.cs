@@ -35,6 +35,7 @@ public sealed class ProviderLinkStore(ProberDbContext context, SecretProtector p
         }
 
         link.State = Map(state);
+        link.CredentialKind = CredentialKind.OAuth;
         link.ProtectedRefreshToken = token.RefreshToken is null ? null : protector.Protect(token.RefreshToken);
         link.RefreshExpiresAt = token.RefreshToken is null ? null : time.GetUtcNow().AddDays(30);
 

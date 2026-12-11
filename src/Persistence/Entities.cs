@@ -152,7 +152,10 @@ public class ProviderLink
     public User? User { get; set; }
     public ProberType Provider { get; set; }
     public string Subject { get; set; } = "";
+    public CredentialKind CredentialKind { get; set; } = CredentialKind.OAuth;
     public ProviderLinkState State { get; set; } = ProviderLinkState.Active;
+
+    /// <summary>Encrypted refresh token, or the encrypted personal key when <see cref="CredentialKind"/> says so.</summary>
     public string? ProtectedRefreshToken { get; set; }
     public DateTimeOffset? RefreshExpiresAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

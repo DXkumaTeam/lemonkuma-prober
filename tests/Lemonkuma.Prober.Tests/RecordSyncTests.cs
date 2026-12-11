@@ -80,8 +80,8 @@ public sealed class FakeUpstream
     }
 }
 
-public sealed class SwitchSourceFactory(ProviderAuthorizerResolver authorizers, FakeUpstream upstream)
-    : ProviderSnapshotSourceFactory(authorizers)
+public sealed class SwitchSourceFactory(ProviderAuthorizerResolver authorizers, SecretProtector protector,
+    FakeUpstream upstream) : ProviderSnapshotSourceFactory(authorizers, protector)
 {
     public bool Wire { get; set; }
     public HttpMessageHandler? Handler { get; set; }
@@ -91,6 +91,12 @@ public sealed class SwitchSourceFactory(ProviderAuthorizerResolver authorizers, 
     public override IProviderSnapshotSource Create(ProviderLink link)
     {
         IdentityLink identity = new(link.UserId.ToString(), link.Subject);
+        if (link.Provider == ProberType.Lxns && link.CredentialKind == CredentialKind.PersonalKey)
+        {
+            string key = protector.Unprotect(link.ProtectedRefreshToken!);
+            return new LxnsPersonalSnapshotSource(key, new StubNormalizer(), Handler);
+        }
+
         return (link.Provider, Wire) switch
         {
             (ProberType.DivingFish, true) => new DivingFishSnapshotSource(
@@ -193,7 +199,7 @@ public sealed class StubNormalizer : IRecordNormalizer
     };
 }
 
-public sealed class SyncFactory : OAuthFactory
+public class SyncFactory : OAuthFactory
 {
     private SwitchSourceFactory? _sources;
 

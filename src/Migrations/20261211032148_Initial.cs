@@ -241,6 +241,7 @@ namespace Lemonkuma.Prober.Migrations
                     UserId = table.Column<Guid>(type: "uuid", nullable: false),
                     Provider = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
                     Subject = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
+                    CredentialKind = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
                     State = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
                     ProtectedRefreshToken = table.Column<string>(type: "character varying(1024)", maxLength: 1024, nullable: true),
                     RefreshExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),

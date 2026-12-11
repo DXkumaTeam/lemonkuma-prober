@@ -493,6 +493,11 @@ namespace Lemonkuma.Prober.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("CredentialKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<string>("ProtectedRefreshToken")
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");

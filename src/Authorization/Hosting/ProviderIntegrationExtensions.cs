@@ -1,6 +1,7 @@
 using Lemonkuma.Prober.Common;
 using Lemonkuma.Prober.DivingFish.Auth;
 using Lemonkuma.Prober.Lxns.Auth;
+using Lemonkuma.Prober.Lxns;
 using Lemonkuma.Prober.Sync;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -24,6 +25,8 @@ public static class ProviderIntegrationExtensions
         services.AddSingleton<BindingSessions>();
         services.AddSingleton<ProviderAuthorizerResolver>();
         services.AddScoped<ProviderLinkStore>();
+        services.AddScoped<ILxnsKeyProbe, LxnsKeyProbe>();
+        services.AddScoped<LxnsImportService>();
         services.AddSingleton<SyncLocks>();
         services.AddScoped<ProviderSnapshotSourceFactory>();
         services.AddScoped<RecordSyncService>();

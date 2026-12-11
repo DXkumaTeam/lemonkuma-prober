@@ -21,8 +21,12 @@ public sealed class UpstreamSelfCheckController(DfClientFactory clients) : Contr
         long started = Stopwatch.GetTimestamp();
         try
         {
-            string alive = await client.GetAliveCheckAsync(cancellationToken);
-            PlayerData data = await client.GetTestDataAsync(cancellationToken);
+            (string alive, PlayerData data) = await Authorization.UpstreamRequestPolicy.ExecuteAsync(
+                async () =>
+                {
+                    string probe = await client.GetAliveCheckAsync(cancellationToken);
+                    return (probe, await client.GetTestDataAsync(cancellationToken));
+                }, cancellationToken);
             return new
             {
                 alive,

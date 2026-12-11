@@ -294,7 +294,7 @@ public static class FakeSnapshots
 public sealed class RecordSyncTests(SyncFactory factory) : IClassFixture<SyncFactory>
 {
     private async Task<User> CreateLinkedUserAsync(ProberType provider,
-        ProviderLinkState state = ProviderLinkState.Active)
+        ProviderLinkState state = ProviderLinkState.Active, string? personalKey = null)
     {
         using IServiceScope scope = factory.Services.CreateScope();
         ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
@@ -306,6 +306,10 @@ public sealed class RecordSyncTests(SyncFactory factory) : IClassFixture<SyncFac
             Provider = provider,
             Subject = "subject-" + user.Id,
             State = state,
+            CredentialKind = personalKey is null ? CredentialKind.OAuth : CredentialKind.PersonalKey,
+            ProtectedRefreshToken = personalKey is null
+                ? null
+                : scope.ServiceProvider.GetRequiredService<SecretProtector>().Protect(personalKey),
         });
         await context.SaveChangesAsync();
         return user;
@@ -604,6 +608,67 @@ public sealed class RecordSyncTests(SyncFactory factory) : IClassFixture<SyncFac
         (_, List<PlayerRecord> records) = await ReadAsync(user.Id);
         Assert.Single(records);
         Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task PersonalKeyPullRetriesOnceAfterATimeout()
+    {
+        factory.ResetAll();
+        User user = await CreateLinkedUserAsync(ProberType.Lxns, personalKey: "key-1");
+        RecordingHandler handler = new();
+        handler.DelayThenRespond(TimeSpan.FromMilliseconds(400));
+        handler.Respond(json: """
+            {"success":true,"code":200,"data":
+              {"name":"personal","rating":14000,"friend_code":123,"course_rank":20,"class_rank":20,"star":0}}
+            """);
+        handler.Respond(json: """
+            {"success":true,"code":200,"data":[
+              {"id":101,"song_name":"h1","level":"13","level_index":0,"type":"standard",
+               "achievements":100.5,"dx_score":1400,"dx_star":4,"dx_rating":320,"rate":"sss","fc":"ap","fs":"fs"}]}
+            """);
+        factory.Sources.Wire = true;
+        factory.Sources.Handler = handler;
+        factory.Sources.Timeout = TimeSpan.FromMilliseconds(100);
+
+        SyncResult result = await InScopeAsync(sync =>
+            sync.SyncProviderAsync(user.Id, ProberType.Lxns, true));
+
+        Assert.Equal(SyncOutcome.Synced, result.Outcome);
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.All(handler.Requests, request => Assert.Equal("key-1", request.UserToken));
+    }
+
+    [Fact]
+    public async Task PersonalKeySecondFailureKeepsTheOldSnapshot()
+    {
+        factory.ResetAll();
+        User user = await CreateLinkedUserAsync(ProberType.Lxns, personalKey: "key-1");
+        RecordingHandler handler = new();
+        handler.Respond(json: """
+            {"success":true,"code":200,"data":
+              {"name":"personal","rating":14000,"friend_code":123,"course_rank":20,"class_rank":20,"star":0}}
+            """);
+        handler.Respond(json: """
+            {"success":true,"code":200,"data":[
+              {"id":101,"song_name":"h1","level":"13","level_index":0,"type":"standard",
+               "achievements":100.5,"dx_score":1400,"dx_star":4,"dx_rating":320,"rate":"sss","fc":"ap","fs":"fs"}]}
+            """);
+        factory.Sources.Wire = true;
+        factory.Sources.Handler = handler;
+        await InScopeAsync(sync => sync.SyncProviderAsync(user.Id, ProberType.Lxns, true));
+
+        handler.Reset();
+        handler.Respond(System.Net.HttpStatusCode.InternalServerError, """{"success":false,"code":500}""");
+        handler.Respond(System.Net.HttpStatusCode.InternalServerError, """{"success":false,"code":500}""");
+        SyncResult failed = await InScopeAsync(sync =>
+            sync.SyncProviderAsync(user.Id, ProberType.Lxns, true));
+
+        Assert.Equal(SyncOutcome.Failed, failed.Outcome);
+        Assert.Contains("UPSTREAM_ERROR", failed.Error);
+        (PlayerProfile? profile, List<PlayerRecord> records) = await ReadAsync(user.Id);
+        Assert.Contains("UPSTREAM_ERROR", profile?.LastError);
+        Assert.Single(records);
+        Assert.Equal(101, records[0].SongId);
     }
 
     private static async Task<JsonElement> CallAsync(HttpClient client, string method, object? parameters, int id)

@@ -17,6 +17,7 @@ namespace Lemonkuma.Prober.Tests;
 public sealed class SelfCheckFactory : ApiFactory
 {
     internal RecordingHandler Handler { get; } = new();
+    internal TimeSpan? Timeout { get; set; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -24,8 +25,8 @@ public sealed class SelfCheckFactory : ApiFactory
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<DfClientFactory>();
-            services.AddSingleton(sp => new DfClientFactory(
-                sp.GetRequiredService<IOptions<ProvidersOptions>>(), Handler));
+            services.AddScoped(sp => new DfClientFactory(
+                sp.GetRequiredService<IOptions<ProvidersOptions>>(), Handler, Timeout));
         });
     }
 }
@@ -86,6 +87,29 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
         factory.ResetDatabase();
         factory.Handler.Reset();
         factory.Handler.Respond(HttpStatusCode.InternalServerError, """{"status":"error"}""");
+        factory.Handler.Respond(HttpStatusCode.InternalServerError, """{"status":"error"}""");
+        HttpClient client = factory.NewClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
+
+        HttpResponseMessage response = await client.GetAsync("/api/upstream/divingfish/self-check");
+        string text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.BadGateway,
+            $"{response.StatusCode} / {factory.Handler.Requests.Count} requests / {text}");
+        using JsonDocument document = JsonDocument.Parse(text);
+
+        Assert.Equal("UPSTREAM_ERROR", document.RootElement.GetProperty("code").GetString());
+        Assert.Equal(2, factory.Handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task CheckTimeoutMapsToUpstreamError()
+    {
+        factory.ResetDatabase();
+        factory.Handler.Reset();
+        factory.Timeout = TimeSpan.FromMilliseconds(100);
+        factory.Handler.DelayThenRespond(TimeSpan.FromMilliseconds(400));
+        factory.Handler.DelayThenRespond(TimeSpan.FromMilliseconds(400));
         HttpClient client = factory.NewClient();
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
@@ -95,6 +119,9 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
 
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         Assert.Equal("UPSTREAM_ERROR", document.RootElement.GetProperty("code").GetString());
+        // One alive_check per attempt, then the error; the sample read is never reached.
+        Assert.Equal(2, factory.Handler.Requests.Count);
+        factory.Timeout = null;
     }
 
     [Fact]

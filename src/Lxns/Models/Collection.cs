@@ -50,3 +50,12 @@ public record Frame : Collection
     [JsonPropertyName("genre")]
     public required string Genre { get; init; }
 }
+
+public record Trophy : Collection
+{
+    [JsonIgnore]
+    public string Url => field ??= $"https://assets2.lxns.net/maimai/trophy/{Id}.png";
+
+    [JsonPropertyName("genre")]
+    public required string Genre { get; init; }
+}

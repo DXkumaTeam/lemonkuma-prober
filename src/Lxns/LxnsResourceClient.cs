@@ -110,6 +110,26 @@ public class LxnsResourceClient : LxnsClient
         return await GetAsync<Frame>(url, cancellationToken);
     }
 
+    public async Task<List<Trophy>> GetTrophiesAsync(int? version = null, bool? includeRequired = null,
+        CancellationToken cancellationToken = default)
+    {
+        TrophyListResponse response =
+            await GetListAsync<TrophyListResponse>("trophy", "required", version, includeRequired, cancellationToken);
+        return response.Trophies;
+    }
+
+    public async Task<Trophy> GetTrophyAsync(int trophyId, int? version = null,
+        CancellationToken cancellationToken = default)
+    {
+        string url = $"/api/v0/maimai/trophy/{trophyId}";
+        if (version.HasValue)
+        {
+            url += $"?version={version}";
+        }
+
+        return await GetAsync<Trophy>(url, cancellationToken);
+    }
+
     public async Task<List<CollectionGenre>> GetCollectionGenresAsync(int? version = null,
         CancellationToken cancellationToken = default)
     {
@@ -157,6 +177,12 @@ public class LxnsResourceClient : LxnsClient
     {
         [JsonPropertyName("frames")]
         public required List<Frame> Frames { get; set; }
+    }
+
+    private record TrophyListResponse
+    {
+        [JsonPropertyName("trophies")]
+        public required List<Trophy> Trophies { get; set; }
     }
 
     private record CollectionGenreListResponse

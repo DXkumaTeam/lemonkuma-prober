@@ -101,7 +101,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
             if (authorization.Scopes.All(x => x.Scope != scope_))
             {
                 AuthorizationScope row = new() { AuthorizationId = authorization.Id, Scope = scope_ };
-                context.AuthorizationScopes.Add(row);
+                context.Set<AuthorizationScope>().Add(row);
                 authorization.Scopes.Add(row);
             }
         }

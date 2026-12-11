@@ -9,7 +9,6 @@ public class ProberDbContext(DbContextOptions<ProberDbContext> options, SecretPr
     public DbSet<User> Users => Set<User>();
     public DbSet<App> Apps => Set<App>();
     public DbSet<Authorization> Authorizations => Set<Authorization>();
-    public DbSet<AuthorizationScope> AuthorizationScopes => Set<AuthorizationScope>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<ProviderLink> ProviderLinks => Set<ProviderLink>();
     public DbSet<PersonalToken> PersonalTokens => Set<PersonalToken>();

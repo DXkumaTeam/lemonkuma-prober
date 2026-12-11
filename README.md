@@ -24,8 +24,8 @@ dotnet run --project src --urls http://localhost:8080
 ```
 
 当前是**占位登录**：后端把请求头 `X-Kuma-User`（用户 id 或显示名）当作登录态。浏览器页面
-（`/authorize`、`/device`、`/console`、`/bind`）由独立前端仓提供，后端只出 JSON；前端未接入前可直接调
-`/api/authorize`、`/api/device`、`/api/apps` 并带同名头。接入真实登录前，用户行需要手工建：
+（`/authorize`、`/device`、`/console`、`/bind`）由 `DXkumaTeam/lemonkuma-frontend` 提供，前端按
+`docs/frontend-contract.md` 调 `/api/authorize`、`/api/device`、`/api/apps`。接入真实登录前，用户行需要手工建：
 
 ```sql
 INSERT INTO "Users" ("Id", "DisplayName", "CreatedAt")

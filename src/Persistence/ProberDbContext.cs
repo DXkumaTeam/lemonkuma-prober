@@ -18,6 +18,7 @@ public class ProberDbContext(DbContextOptions<ProberDbContext> options, SecretPr
     public DbSet<DeviceCode> DeviceCodes => Set<DeviceCode>();
     public DbSet<PlayerProfile> PlayerProfiles => Set<PlayerProfile>();
     public DbSet<PlayerRecord> PlayerRecords => Set<PlayerRecord>();
+    public DbSet<PendingBindingRow> PendingBindings => Set<PendingBindingRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -179,6 +180,15 @@ public class ProberDbContext(DbContextOptions<ProberDbContext> options, SecretPr
             record.HasIndex(x => new { x.UserId, x.SongId, x.SongType, x.Difficulty }).IsUnique();
             record.HasOne(x => x.User).WithMany(x => x.Records)
                 .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PendingBindingRow>(pending =>
+        {
+            pending.HasKey(x => x.Key);
+            pending.Property(x => x.Key).HasMaxLength(256);
+            pending.Property(x => x.Provider).HasConversion<string>().HasMaxLength(16);
+            pending.Property(x => x.Payload).HasMaxLength(4096);
+            pending.HasIndex(x => x.ExpiresAt);
         });
     }
 }

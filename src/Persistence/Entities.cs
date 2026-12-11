@@ -255,3 +255,15 @@ public class DeviceCode
     public Guid? AuthorizationId { get; set; }
     public Authorization? Authorization { get; set; }
 }
+
+/// <summary>An in-flight upstream binding, kept in the database so a restart does not lose it.</summary>
+public class PendingBindingRow
+{
+    /// <summary>The provider state or device code the client sends back.</summary>
+    public string Key { get; set; } = "";
+    public ProberType Provider { get; set; }
+
+    /// <summary>Encrypted JSON of the pending binding.</summary>
+    public string Payload { get; set; } = "";
+    public DateTimeOffset ExpiresAt { get; set; }
+}

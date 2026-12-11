@@ -31,6 +31,20 @@ namespace Lemonkuma.Prober.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "PendingBindings",
+                columns: table => new
+                {
+                    Key = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: false),
+                    Provider = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                    Payload = table.Column<string>(type: "character varying(4096)", maxLength: 4096, nullable: false),
+                    ExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_PendingBindings", x => x.Key);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "SigningKeys",
                 columns: table => new
                 {
@@ -469,6 +483,11 @@ namespace Lemonkuma.Prober.Migrations
                 column: "UserId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_PendingBindings_ExpiresAt",
+                table: "PendingBindings",
+                column: "ExpiresAt");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_PersonalTokens_TokenHash",
                 table: "PersonalTokens",
                 column: "TokenHash",
@@ -540,6 +559,9 @@ namespace Lemonkuma.Prober.Migrations
 
             migrationBuilder.DropTable(
                 name: "DeviceCodes");
+
+            migrationBuilder.DropTable(
+                name: "PendingBindings");
 
             migrationBuilder.DropTable(
                 name: "PersonalTokens");

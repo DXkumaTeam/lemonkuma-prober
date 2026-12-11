@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Lemonkuma.Prober.Migrations
 {
     [DbContext(typeof(ProberDbContext))]
-    [Migration("20261211032148_Initial")]
+    [Migration("20261211062947_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
@@ -323,6 +323,32 @@ namespace Lemonkuma.Prober.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("DeviceCodes");
+                });
+
+            modelBuilder.Entity("Lemonkuma.Prober.Persistence.PendingBindingRow", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Key");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("PendingBindings");
                 });
 
             modelBuilder.Entity("Lemonkuma.Prober.Persistence.PersonalToken", b =>

@@ -233,11 +233,14 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
         using JsonDocument body = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
         string state = body.RootElement.GetProperty("state").GetString()!;
 
-        BindingSessions sessions = factory.Services.GetRequiredService<BindingSessions>();
-        PendingBinding pending = sessions.Take(state)!;
-        Assert.NotNull(pending);
-        sessions.Put(pending.UserId, pending.Provider, pending.Binding);
-        factory.Handler.Nonce = pending.Binding.Nonce;
+        using (IServiceScope sessionScope = factory.Services.CreateScope())
+        {
+            BindingSessions sessions = sessionScope.ServiceProvider.GetRequiredService<BindingSessions>();
+            PendingBinding pending = (await sessions.TakeAsync(state))!;
+            Assert.NotNull(pending);
+            await sessions.PutAsync(pending.UserId, pending.Provider, pending.Binding);
+            factory.Handler.Nonce = pending.Binding.Nonce;
+        }
 
         HttpResponseMessage callback = await client.GetAsync($"/oauth/callback/lxns?code=code-1&state={state}");
         Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
@@ -258,6 +261,7 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
     [Fact]
     public async Task UnknownStateOnTheCallbackIsRejected()
     {
+        factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         HttpResponseMessage response = await client.GetAsync("/oauth/callback/lxns?code=x&state=missing");
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -307,6 +311,40 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
 
         await store.SaveRefreshedAsync(user.Id, ProberType.Lxns, "newer", "newest");
         Assert.Equal("newest", await StoredRefreshAsync(user.Id));
+    }
+
+    [Fact]
+    public async Task PendingBindingLivesInTheDatabaseAcrossScopes()
+    {
+        factory.ResetDatabase();
+        BindingStart start = new(null, "https://lxns.test/oauth/authorize", "https://lxns.test/oauth/authorize",
+            null, factory.Clock.GetUtcNow().AddMinutes(10), TimeSpan.Zero, "sub:pending", "state-pending", "verifier", "nonce");
+        Guid userId = Guid.NewGuid();
+
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<BindingSessions>()
+                .PutAsync(userId, ProberType.Lxns, start);
+        }
+
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            LinkRow? _ = null;
+            PendingBindingRow row = await context.PendingBindings.SingleAsync(x => x.Key == "state-pending");
+            Assert.DoesNotContain("verifier", row.Payload);
+            PendingBinding? taken = await scope.ServiceProvider.GetRequiredService<BindingSessions>()
+                .TakeAsync("state-pending");
+            Assert.NotNull(taken);
+            Assert.Equal("verifier", taken.Binding.CodeVerifier);
+            Assert.Equal(userId, taken.UserId);
+        }
+
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            Assert.Null(await scope.ServiceProvider.GetRequiredService<BindingSessions>()
+                .TakeAsync("state-pending"));
+        }
     }
 
     private LxnsAuthorizer Authorizer() =>

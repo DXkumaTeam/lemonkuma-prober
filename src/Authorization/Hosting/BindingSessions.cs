@@ -1,40 +1,78 @@
 using Lemonkuma.Prober.Common;
+using Lemonkuma.Prober.Persistence;
+using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
 namespace Lemonkuma.Prober.Authorization.Hosting;
 
 public sealed record PendingBinding(Guid UserId, ProberType Provider, BindingStart Binding, DateTimeOffset ExpiresAt);
 
-/// <summary>Holds bindings between "start" and the callback or the first completed poll.</summary>
-public sealed class BindingSessions(TimeProvider time)
+/// <summary>
+/// Holds bindings between "start" and the callback or the first completed poll. Rows live in the
+/// database with an encrypted payload so a restart (or another instance) can finish the flow.
+/// </summary>
+public sealed class BindingSessions(ProberDbContext context, SecretProtector protector, TimeProvider time)
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
-    private readonly Dictionary<string, PendingBinding> _pending = new(StringComparer.Ordinal);
 
-    public string Put(Guid userId, ProberType provider, BindingStart binding)
+    public async Task<string> PutAsync(Guid userId, ProberType provider, BindingStart binding,
+        CancellationToken cancellationToken = default)
     {
-        Prune();
+        await PruneAsync(cancellationToken);
         string key = binding.State ?? binding.DeviceCode
             ?? throw new ArgumentException("Binding has neither state nor device code.", nameof(binding));
-        _pending[key] = new(userId, provider, binding, time.GetUtcNow() + Lifetime);
+        PendingBinding pending = new(userId, provider, binding, time.GetUtcNow() + Lifetime);
+
+        PendingBindingRow? row = await context.PendingBindings.FindAsync([key], cancellationToken);
+        if (row is null)
+        {
+            row = new() { Key = key };
+            context.PendingBindings.Add(row);
+        }
+
+        row.Provider = provider;
+        row.Payload = protector.Protect(JsonSerializer.Serialize(pending));
+        row.ExpiresAt = pending.ExpiresAt;
+        await context.SaveChangesAsync(cancellationToken);
         return key;
     }
 
-    public PendingBinding? Take(string? key)
+    /// <summary>Consumes the binding; an expired row is removed and reported as missing.</summary>
+    public async Task<PendingBinding?> TakeAsync(string? key, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(key) || !_pending.Remove(key, out PendingBinding? pending))
+        if (string.IsNullOrEmpty(key))
         {
             return null;
         }
 
-        return pending.ExpiresAt > time.GetUtcNow() ? pending : null;
+        PendingBindingRow? row = await context.PendingBindings.FindAsync([key], cancellationToken);
+        if (row is null)
+        {
+            return null;
+        }
+
+        context.PendingBindings.Remove(row);
+        await context.SaveChangesAsync(cancellationToken);
+
+        return row.ExpiresAt > time.GetUtcNow()
+            ? JsonSerializer.Deserialize<PendingBinding>(protector.Unprotect(row.Payload))
+            : null;
     }
 
-    private void Prune()
+    private async Task PruneAsync(CancellationToken cancellationToken)
     {
         DateTimeOffset now = time.GetUtcNow();
-        foreach (string expired in _pending.Where(x => x.Value.ExpiresAt <= now).Select(x => x.Key).ToList())
+        // SQLite cannot translate a DateTimeOffset comparison, so filter the keys client-side.
+        List<string> expired = (await context.PendingBindings.AsNoTracking()
+                .Select(x => new { x.Key, x.ExpiresAt })
+                .ToListAsync(cancellationToken))
+            .Where(x => x.ExpiresAt <= now)
+            .Select(x => x.Key)
+            .ToList();
+        if (expired.Count > 0)
         {
-            _pending.Remove(expired);
+            await context.PendingBindings.Where(x => expired.Contains(x.Key))
+                .ExecuteDeleteAsync(cancellationToken);
         }
     }
 }

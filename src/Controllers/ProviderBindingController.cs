@@ -37,7 +37,7 @@ public sealed class ProviderBindingController(
             IProviderAuthorizer authorizer = authorizers.Get(kind);
             BindingStart binding = await authorizer.BeginBindingAsync(access.UserId.ToString(),
                 form["binding_label"].ToString(), cancellationToken);
-            sessions.Put(access.UserId, kind, binding);
+            await sessions.PutAsync(access.UserId, kind, binding, cancellationToken);
 
             return new JsonResult(new
             {
@@ -71,7 +71,7 @@ public sealed class ProviderBindingController(
         }
 
         IFormCollection form = await Request.ReadFormAsync(cancellationToken);
-        PendingBinding? pending = sessions.Take(form["device_code"].ToString());
+        PendingBinding? pending = await sessions.TakeAsync(form["device_code"].ToString(), cancellationToken);
         if (pending is null || pending.Provider != kind)
         {
             return BadRequest(new { error = "unknown_binding", error_description = "Start the binding again." });
@@ -84,7 +84,7 @@ public sealed class ProviderBindingController(
             if (state != ProviderBindingState.Completed)
             {
                 // Keep the binding alive for the next poll.
-                sessions.Put(pending.UserId, kind, pending.Binding);
+                await sessions.PutAsync(pending.UserId, kind, pending.Binding, cancellationToken);
                 return new JsonResult(new { state = state.ToString() });
             }
 
@@ -112,7 +112,7 @@ public sealed class ProviderBindingController(
     [HttpGet("/oauth/callback/lxns")]
     public async Task<IActionResult> LxnsCallback(string? code, string? state, CancellationToken cancellationToken)
     {
-        PendingBinding? pending = sessions.Take(state);
+        PendingBinding? pending = await sessions.TakeAsync(state, cancellationToken);
         if (pending is null || pending.Provider != ProberType.Lxns)
         {
             return BadRequest(new { error = "unknown_binding", error_description = "Start the binding again." });

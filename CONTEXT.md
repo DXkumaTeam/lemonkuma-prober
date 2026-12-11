@@ -44,6 +44,10 @@ _Avoid_: 与第三方应用的授权混用；跟随水鱼叫成 `Import-Token`�
 一个玩家对 DivingFish 或 Lxns 的一条 OAuth 授权关系，记录上游账号标识、已获 scope 与状态；是同步任务可执行的前提。Lxns 的 refresh token 加密存库，轮换后写回并由内存缓存最新值。
 _Avoid_: 把绑定说成配置；把解绑说成注销。
 
+**待处理绑定（Pending binding）**:
+开始绑定到回调/首次轮询完成之间的临时会话，含 state 或 device code、PKCE verifier 与 nonce，加密落库、15 分钟过期，回调或轮询消费。
+_Avoid_: 与绑定本身混同；把 device code 当长期凭据。
+
 **快照（Snapshot）**:
 某玩家在某一时刻从一条活跃上游绑定拉回的资料与全量成绩集合；一次成功同步整体替换旧快照，失败保留旧快照并记录错误。`PlayerProfile.Provider` 记下这份快照的来源上游。
 _Avoid_: 把单条成绩行当快照；把上游实时响应当成已落库数据。

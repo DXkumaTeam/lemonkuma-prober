@@ -16,6 +16,7 @@ public static class ApiErrorCodes
     public const string Unauthenticated = "UNAUTHENTICATED";
     public const string Forbidden = "FORBIDDEN";
     public const string InvalidArgument = "INVALID_ARGUMENT";
+    public const string AmbiguousSong = "AMBIGUOUS_SONG";
     public const string ConsentRequired = "CONSENT_REQUIRED";
     public const string UpstreamError = "UPSTREAM_ERROR";
     public const string RateLimited = "RATE_LIMITED";
@@ -46,6 +47,11 @@ public static class ApiErrors
 
     public static ApiErrorException InvalidArgument(string message = "An argument is invalid.",
         object? details = null) => new(400, ApiErrorCodes.InvalidArgument, message, details);
+
+    /// <summary>The id exists as both SD and DX; the caller must pass <c>song_type</c>.</summary>
+    public static ApiErrorException AmbiguousSong(object? details = null) =>
+        new(409, ApiErrorCodes.AmbiguousSong,
+            "The song id exists as both standard and DX; pass song_type.", details);
 
     public static ApiErrorException ConsentRequired(string message = "The user has not granted consent.",
         object? details = null) => new(409, ApiErrorCodes.ConsentRequired, message, details);

@@ -3,6 +3,7 @@ using Lemonkuma.Prober.Authorization.Server;
 using Lemonkuma.Prober.Common;
 using Lemonkuma.Prober.Persistence;
 using Lemonkuma.Prober.Sync;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Headers;
@@ -80,18 +81,31 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     {
         using IServiceScope scope = factory.Services.CreateScope();
         ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        PersistenceAuthorization authorization = new()
+        PersistenceAuthorization? existing = await context.Authorizations
+            .Include(x => x.Scopes)
+            .SingleOrDefaultAsync(x => x.UserId == user.Id && x.AppId == app.Id);
+        PersistenceAuthorization authorization;
+        if (existing is null)
         {
-            UserId = user.Id,
-            AppId = app.Id,
-            SubjectRef = subjectRef,
-        };
-        foreach (Scope scope_ in scopes)
+            authorization = new() { UserId = user.Id, AppId = app.Id, SubjectRef = subjectRef };
+            context.Authorizations.Add(authorization);
+        }
+        else
         {
-            authorization.Scopes.Add(new AuthorizationScope { Scope = scope_ });
+            authorization = existing;
+            authorization.SubjectRef ??= subjectRef;
         }
 
-        context.Authorizations.Add(authorization);
+        foreach (Scope scope_ in scopes)
+        {
+            if (authorization.Scopes.All(x => x.Scope != scope_))
+            {
+                AuthorizationScope row = new() { AuthorizationId = authorization.Id, Scope = scope_ };
+                context.AuthorizationScopes.Add(row);
+                authorization.Scopes.Add(row);
+            }
+        }
+
         await context.SaveChangesAsync();
 
         AccessTokenService tokens = scope.ServiceProvider.GetRequiredService<AccessTokenService>();
@@ -267,6 +281,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
                      "/players/me", "/players/ref:any/profile", "/players/ref:any/bests",
                      "/players/me/records", "/players/me/records/all",
                      "/players/ref:any/records", "/players/ref:any/records/all",
+                     "/players/me/records/101", "/players/ref:any/records/101",
                  })
         {
             (HttpStatusCode status, JsonElement body) = await GetAsync(client, path);
@@ -307,6 +322,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
                      "/players/me", "/players/ref:any/profile", "/players/ref:any/bests",
                      "/players/me/records", "/players/me/records/all",
                      "/players/ref:any/records", "/players/ref:any/records/all",
+                     "/players/me/records/101", "/players/ref:any/records/101",
                  })
         {
             (HttpStatusCode status, JsonElement body) = await GetAsync(client, path);
@@ -548,6 +564,109 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     }
 
     [Fact]
+    public async Task AmbiguousSongNeedsAnExplicitType()
+    {
+        factory.ResetAll();
+        User user = await CreateUserAsync();
+        await LinkAsync(user, ProberType.Lxns);
+        factory.Upstream.Lxns.Next = FakeSnapshots.With("amb",
+            FakeSnapshots.Record(101, ChartType.Standard, Difficulty.Basic),
+            FakeSnapshots.Record(101, ChartType.DX, Difficulty.Basic),
+            FakeSnapshots.Record(202, ChartType.Standard, Difficulty.Expert));
+        await SyncAsync(user);
+        HttpClient client = Bearer(await PersonalTokenAsync(user));
+
+        (HttpStatusCode ambiguousStatus, JsonElement ambiguous) =
+            await GetAsync(client, "/players/me/records/101");
+        Assert.Equal(HttpStatusCode.Conflict, ambiguousStatus);
+        Assert.Equal("AMBIGUOUS_SONG", ambiguous.GetProperty("code").GetString());
+        Assert.Equal(101, ambiguous.GetProperty("details").GetProperty("song_id").GetInt32());
+        string[] options = ambiguous.GetProperty("details").GetProperty("options")
+            .EnumerateArray().Select(x => x.GetString()!).ToArray();
+        Assert.Equal(["dx", "standard"], options);
+
+        (HttpStatusCode sdStatus, JsonElement sd) = await GetAsync(client, "/players/me/records/101?song_type=standard");
+        Assert.Equal(HttpStatusCode.OK, sdStatus);
+        Assert.Equal(0, sd.GetProperty("chart").GetProperty("song").GetProperty("type").GetInt32());
+
+        (HttpStatusCode dxStatus, JsonElement dx) = await GetAsync(client, "/players/me/records/101?song_type=dx");
+        Assert.Equal(HttpStatusCode.OK, dxStatus);
+        Assert.Equal(1, dx.GetProperty("chart").GetProperty("song").GetProperty("type").GetInt32());
+
+        (HttpStatusCode aliasStatus, _) = await GetAsync(client, "/players/me/records/101?song_type=sd");
+        Assert.Equal(HttpStatusCode.OK, aliasStatus);
+
+        (HttpStatusCode uniqueStatus, _) = await GetAsync(client, "/players/me/records/202");
+        Assert.Equal(HttpStatusCode.OK, uniqueStatus);
+    }
+
+    [Fact]
+    public async Task SingleRecordRejectsBadInputAndMissingRows()
+    {
+        factory.ResetAll();
+        User user = await CreateUserAsync();
+        await LinkAsync(user, ProberType.Lxns);
+        factory.Upstream.Lxns.Next = FakeSnapshots.With("single",
+            FakeSnapshots.Record(101, ChartType.Standard, Difficulty.Basic));
+        await SyncAsync(user);
+        HttpClient client = Bearer(await PersonalTokenAsync(user));
+
+        foreach (string path in new[]
+                 {
+                     "/players/me/records/abc", "/players/me/records/-1",
+                     "/players/me/records/101?song_type=foo",
+                 })
+        {
+            (HttpStatusCode status, JsonElement body) = await GetAsync(client, path);
+            Assert.Equal(HttpStatusCode.BadRequest, status);
+            Assert.Equal("INVALID_ARGUMENT", body.GetProperty("code").GetString());
+        }
+
+        (HttpStatusCode missingStatus, JsonElement missing) = await GetAsync(client, "/players/me/records/999");
+        Assert.Equal(HttpStatusCode.NotFound, missingStatus);
+        Assert.Equal("NOT_FOUND", missing.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task SingleRecordEnforcesScopeAndMasking()
+    {
+        factory.ResetAll();
+        App app = await CreateAppAsync();
+        User caller = await CreateUserAsync();
+        User owner = await CreateUserAsync();
+        await LinkAsync(owner, ProberType.Lxns);
+        await LinkAsync(owner, ProberType.DivingFish, EState.NeedsPermission);
+        factory.Upstream.Lxns.Next = FakeSnapshots.With("one",
+            FakeSnapshots.Record(101, ChartType.Standard, Difficulty.Basic));
+        await SyncAsync(owner);
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            context.Authorizations.Add(new PersistenceAuthorization
+            {
+                UserId = owner.Id, AppId = app.Id, SubjectRef = "ref:owner",
+            });
+            await context.SaveChangesAsync();
+        }
+
+        HttpClient profileOnly = Bearer(await AppTokenAsync(caller, app, [Scope.ProfileRead]));
+        (HttpStatusCode scopeStatus, JsonElement scopeBody) =
+            await GetAsync(profileOnly, "/players/ref:owner/records/101");
+        Assert.Equal(HttpStatusCode.Forbidden, scopeStatus);
+        Assert.Equal("FORBIDDEN", scopeBody.GetProperty("code").GetString());
+
+        HttpClient reader = Bearer(await AppTokenAsync(caller, app, [Scope.RecordsRead]));
+        (HttpStatusCode maskedStatus, JsonElement maskedBody) =
+            await GetAsync(reader, "/players/ref:owner/records/101");
+        Assert.Equal(HttpStatusCode.Forbidden, maskedStatus);
+        Assert.Equal("MASKED", maskedBody.GetProperty("code").GetString());
+
+        HttpClient self = Bearer(await PersonalTokenAsync(owner));
+        (HttpStatusCode selfStatus, _) = await GetAsync(self, "/players/me/records/101");
+        Assert.Equal(HttpStatusCode.OK, selfStatus);
+    }
+
+    [Fact]
     public async Task UserWithoutLinkHasNoProfile()
     {
         factory.ResetAll();
@@ -562,6 +681,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
                  {
                      "/players/ref:any/profile", "/players/ref:any/bests",
                      "/players/ref:any/records", "/players/ref:any/records/all",
+                     "/players/me/records/101", "/players/ref:any/records/101",
                  })
         {
             (HttpStatusCode refStatus, JsonElement refBody) = await GetAsync(client, path);

@@ -24,6 +24,10 @@ public record PlayerData
     [JsonPropertyName("records")]
     public required List<Record> Records { get; init; }
 
+    /// <summary>Echo of the filters that took effect; absent when the request was unfiltered.</summary>
+    [JsonPropertyName("filters")]
+    public System.Text.Json.JsonElement? Filters { get; init; }
+
     [JsonPropertyName("username")]
     public required string AccountName { get; init; }
 

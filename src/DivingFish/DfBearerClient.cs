@@ -12,7 +12,15 @@ public class DfBearerClient(string accessToken, HttpMessageHandler? handler = nu
     : DfDataClient("Authorization", $"Bearer {accessToken}", handler, timeout)
 {
     public async Task<PlayerData> GetPlayerDataAsync(CancellationToken cancellationToken = default) =>
-        await GetAsync<PlayerData>("/api/maimaidxprober/player/records", cancellationToken);
+        await GetPlayerDataAsync(null, cancellationToken);
+
+    /// <summary>Full pull, optionally narrowed server-side; the response echoes active filters.</summary>
+    public async Task<PlayerData> GetPlayerDataAsync(RecordFilter? filter,
+        CancellationToken cancellationToken = default)
+    {
+        string path = "/api/maimaidxprober/player/records" + (filter?.ToQuery() ?? "");
+        return await GetAsync<PlayerData>(path, cancellationToken);
+    }
 
     public async Task<Dictionary<string, List<Record>>> GetRecordsAsync(int id,
         CancellationToken cancellationToken = default) => await GetRecordsAsync([id], cancellationToken);

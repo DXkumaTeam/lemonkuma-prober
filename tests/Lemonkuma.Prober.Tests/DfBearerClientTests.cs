@@ -8,10 +8,69 @@ namespace Lemonkuma.Prober.Tests;
 
 public class DfBearerClientTests
 {
+    [Fact]
+    public async Task FiltersAreSentAsTheDocumentedQuery()
+    {
+        RecordingHandler handler = new();
+        handler.Respond(json: EmptyPlayerJson);
+
+        RecordFilter filter = new()
+        {
+            Genre = "流行",
+            SongId = NumberFilter.Between("100", "200"),
+            Achievements = NumberFilter.AtLeast("100.5"),
+            IsNew = true,
+            Plate = "舞",
+        };
+        await CreateClient(handler).GetPlayerDataAsync(filter);
+
+        RecordedRequest request = Assert.Single(handler.Requests);
+        Assert.Equal("/api/maimaidxprober/player/records", request.Path);
+        Assert.Equal(
+            $"?genre={Uri.EscapeDataString("流行")}&song_id=100-200&achievements=100.5-&is_new=true&plate={Uri.EscapeDataString("舞")}",
+            request.Query);
+    }
+
+    [Fact]
+    public async Task NumberFilterCoversEachRangeForm()
+    {
+        RecordingHandler handler = new();
+        handler.Respond(json: EmptyPlayerJson);
+
+        await CreateClient(handler).GetPlayerDataAsync(new RecordFilter
+        {
+            Bpm = NumberFilter.Equal("180"),
+            DXScore = NumberFilter.AtMost("4000"),
+            LevelValue = NumberFilter.AnyOf("13.5", "14"),
+        });
+
+        Assert.Equal("?ds=13.5%2C14&bpm=180&dxScore=-4000", Assert.Single(handler.Requests).Query);
+    }
+
+    [Fact]
+    public async Task TheFilterEchoIsExposed()
+    {
+        RecordingHandler handler = new();
+        handler.Respond(json: FilteredPlayerJson);
+        handler.Respond(json: EmptyPlayerJson);
+
+        PlayerData filtered = await CreateClient(handler)
+            .GetPlayerDataAsync(new RecordFilter { Genre = "流行" });
+        PlayerData plain = await CreateClient(handler).GetPlayerDataAsync();
+
+        Assert.Equal("流行", filtered.Filters!.Value.GetProperty("genre").GetString());
+        Assert.Null(plain.Filters);
+    }
+
     private static DfBearerClient CreateClient(RecordingHandler handler) => new("test-token", handler);
 
     private const string EmptyPlayerJson = """
         {"username":"u","rating":0,"additional_rating":0,"nickname":"n","plate":"","records":[]}
+        """;
+
+    private const string FilteredPlayerJson = """
+        {"username":"u","rating":0,"additional_rating":0,"nickname":"n","plate":"","records":[],
+         "filters":{"genre":"流行"}}
         """;
 
     [Fact]

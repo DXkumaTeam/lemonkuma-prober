@@ -38,8 +38,11 @@ public sealed record BindingStart(
 
 public sealed record ProviderToken(string AccessToken, DateTimeOffset ExpiresAt, string? RefreshToken = null);
 
-/// <summary>A user's relationship with one upstream; <see cref="Subject"/> is the provider-side key.</summary>
-public sealed record ProviderLink(string UserId, string Subject);
+/// <summary>
+/// A user's relationship with one upstream; <see cref="Subject"/> is the provider-side key and
+/// <see cref="RefreshToken"/> is the decrypted stored token, if the caller loaded one.
+/// </summary>
+public sealed record ProviderLink(string UserId, string Subject, string? RefreshToken = null);
 
 /// <summary>
 /// One implementation per upstream (ADR-0007). Implementations cache tokens themselves and keep

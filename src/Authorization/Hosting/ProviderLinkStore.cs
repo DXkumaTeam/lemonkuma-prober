@@ -16,8 +16,14 @@ public sealed class ProviderLinkStore(ProberDbContext context, SecretProtector p
 
         return link is null || link.State == Persistence.ProviderLinkState.Revoked
             ? null
-            : new ProviderLink(userId.ToString(), link.Subject);
+            : new ProviderLink(userId.ToString(), link.Subject, RefreshTokenOf(link));
     }
+
+    /// <summary>The stored token lets a restarted process refresh without a fresh binding.</summary>
+    private string? RefreshTokenOf(ELink link) =>
+        link is { CredentialKind: CredentialKind.OAuth, ProtectedRefreshToken: { } protectedToken }
+            ? protector.Unprotect(protectedToken)
+            : null;
 
     public async Task<ELink> SaveAsync(Guid userId, ProberType provider, string subject, ProviderToken token,
         ProviderLinkState state, CancellationToken cancellationToken = default)

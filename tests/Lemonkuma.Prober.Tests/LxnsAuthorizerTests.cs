@@ -208,6 +208,22 @@ public class LxnsAuthorizerTests
     }
 
     [Fact]
+    public async Task StoredRefreshTokenIsUsedWhenTheCacheIsCold()
+    {
+        MutableTimeProvider time = new();
+        Fixture fixture = CreateFixtureWith(time);
+        fixture.Handler.Respond(json: DiscoveryJson);
+        fixture.Handler.Respond(json: TokenJson(null, "access-restored", "refresh-restored"));
+
+        ProviderToken token = await fixture.Authorizer.GetAccessTokenAsync(
+            new("user-1", "sub:u-123", "refresh-stored"));
+
+        Assert.Equal("access-restored", token.AccessToken);
+        Assert.Contains("refresh-stored", fixture.Handler.Requests[^1].Body);
+        Assert.Contains("refresh_token", fixture.Handler.Requests[^1].Body);
+    }
+
+    [Fact]
     public async Task InvalidGrantOnRefreshNeedsBinding()
     {
         MutableTimeProvider time = new();

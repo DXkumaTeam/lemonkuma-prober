@@ -25,6 +25,7 @@ public static class ProviderIntegrationExtensions
         services.AddSingleton<BindingSessions>();
         services.AddSingleton<ProviderAuthorizerResolver>();
         services.AddScoped<ProviderLinkStore>();
+        services.AddScoped<ProviderTokenStore>();
         services.AddScoped<ILxnsKeyProbe, LxnsKeyProbe>();
         services.AddScoped<LxnsImportService>();
         services.AddSingleton<SyncLocks>();
@@ -109,7 +110,9 @@ public static class ProviderIntegrationExtensions
             Scope = configured.Scope ?? "openid read_player",
             BaseAddress = ParseBaseAddress(configured.BaseAddress, new("https://maimai.lxns.net/")),
         };
-        return new(client, options, sp.GetRequiredService<TimeProvider>());
+        return new(client, options, sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetRequiredService<ILogger<LxnsAuthorizer>>());
     }
 
     private static Uri ParseBaseAddress(string? configured, Uri fallback) =>

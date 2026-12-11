@@ -41,7 +41,7 @@ _Avoid_: 把工具参数里的 userId 当身份来源。
 _Avoid_: 与第三方应用的授权混用；跟随水鱼叫成 `Import-Token`。
 
 **上游绑定（Link）**:
-一个玩家对 DivingFish 或 Lxns 的一条 OAuth 授权关系，记录上游账号标识、已获 scope 与状态；是同步任务可执行的前提。
+一个玩家对 DivingFish 或 Lxns 的一条 OAuth 授权关系，记录上游账号标识、已获 scope 与状态；是同步任务可执行的前提。Lxns 的 refresh token 加密存库，轮换后写回并由内存缓存最新值。
 _Avoid_: 把绑定说成配置；把解绑说成注销。
 
 **快照（Snapshot）**:

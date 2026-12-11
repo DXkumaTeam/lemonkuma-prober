@@ -1,5 +1,8 @@
 using Lemonkuma.Prober.Authorization;
+using Lemonkuma.Prober.Authorization.Hosting;
 using Lemonkuma.Prober.Common;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using System.Buffers.Text;
@@ -21,15 +24,21 @@ public sealed class LxnsAuthorizer : IProviderAuthorizer
     private readonly LxnsOAuthClient _oauth;
     private readonly LxnsOAuthOptions _options;
     private readonly TimeProvider _time;
+    private readonly IServiceScopeFactory? _scopes;
+    private readonly ILogger<LxnsAuthorizer>? _logger;
 
     private readonly ConcurrentDictionary<string, ProviderToken> _tokens = new();
+    private readonly ConcurrentDictionary<string, string> _refreshTokens = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _refreshLocks = new();
 
-    public LxnsAuthorizer(LxnsOAuthClient oauth, LxnsOAuthOptions options, TimeProvider? timeProvider = null)
+    public LxnsAuthorizer(LxnsOAuthClient oauth, LxnsOAuthOptions options, TimeProvider? timeProvider = null,
+        IServiceScopeFactory? scopes = null, ILogger<LxnsAuthorizer>? logger = null)
     {
         _oauth = oauth;
         _options = options;
         _time = timeProvider ?? TimeProvider.System;
+        _scopes = scopes;
+        _logger = logger;
     }
 
     public ProberType Provider => ProberType.Lxns;
@@ -101,7 +110,11 @@ public sealed class LxnsAuthorizer : IProviderAuthorizer
                 return cached;
             }
 
-            if (!_tokens.TryGetValue(link.Subject, out ProviderToken? stale) || stale.RefreshToken is null)
+            // Prefer the newest token this process has seen; fall back to the one loaded with the link.
+            string? refreshToken = _refreshTokens.TryGetValue(link.Subject, out string? remembered)
+                ? remembered
+                : link.RefreshToken;
+            if (refreshToken is null)
             {
                 throw new LxnsOAuthException(LxnsOAuthError.InvalidGrant, "invalid_grant",
                     "No refresh token for this link; authorize again.", HttpStatusCode.Unauthorized);
@@ -109,12 +122,20 @@ public sealed class LxnsAuthorizer : IProviderAuthorizer
 
             try
             {
-                LxnsTokenResponse response = await _oauth.RefreshAsync(stale.RefreshToken, cancellationToken);
-                return Cache(link.Subject, response);
+                LxnsTokenResponse response = await _oauth.RefreshAsync(refreshToken, cancellationToken);
+                ProviderToken token = Cache(link.Subject, response);
+                if (response.RefreshToken is { } rotated)
+                {
+                    // Not tied to the request token: the old value is already spent upstream.
+                    await PersistAsync(link, refreshToken, rotated);
+                }
+
+                return token;
             }
             catch (LxnsOAuthException exception) when (exception.Kind == LxnsOAuthError.InvalidGrant)
             {
                 _tokens.TryRemove(link.Subject, out _);
+                _refreshTokens.TryRemove(link.Subject, out _);
                 throw;
             }
         }
@@ -165,6 +186,7 @@ public sealed class LxnsAuthorizer : IProviderAuthorizer
     public Task RevokeAsync(ProviderLink link, CancellationToken cancellationToken = default)
     {
         Invalidate(link);
+        _refreshTokens.TryRemove(link.Subject, out _);
         return Task.CompletedTask;
     }
 
@@ -231,7 +253,34 @@ public sealed class LxnsAuthorizer : IProviderAuthorizer
     {
         ProviderToken token = new(response.AccessToken, _time.GetUtcNow().AddSeconds(response.ExpiresIn),
             response.RefreshToken);
+        if (response.RefreshToken is { } refreshToken)
+        {
+            _refreshTokens[subject] = refreshToken;
+        }
+
         _tokens[subject] = token;
         return token;
+    }
+
+    /// <summary>Best-effort durable write; a failed save must not fail the pull that refreshed.</summary>
+    private async Task PersistAsync(ProviderLink link, string previousRefreshToken, string refreshToken)
+    {
+        if (_scopes is null || !Guid.TryParse(link.UserId, out Guid userId))
+        {
+            return;
+        }
+
+        try
+        {
+            await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ProviderTokenStore>()
+                .SaveRefreshedAsync(userId, Provider, previousRefreshToken, refreshToken,
+                    CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "Could not store the rotated Lxns refresh token for {Subject}.",
+                link.Subject);
+        }
     }
 }

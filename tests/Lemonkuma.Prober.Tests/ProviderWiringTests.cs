@@ -23,6 +23,7 @@ using System.Text.Json;
 using Xunit;
 using LinkRow = Lemonkuma.Prober.Persistence.ProviderLink;
 using User = Lemonkuma.Prober.Persistence.User;
+using IdentityLink = Lemonkuma.Prober.Authorization.ProviderLink;
 
 namespace Lemonkuma.Prober.Tests;
 
@@ -34,10 +35,20 @@ public sealed class FakeLxnsHandler : HttpMessageHandler
 
     public string? Nonce { get; set; }
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+    public string Subject { get; set; } = "lxns-user";
+
+    /// <summary>Refresh tokens handed out in order; empty means echo the presented one with -next.</summary>
+    public Queue<string> Rotated { get; } = new();
+
+    public List<string> TokenBodies { get; } = [];
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
         string path = request.RequestUri!.AbsolutePath;
+        string? body = request.Content is null
+            ? null
+            : await request.Content.ReadAsStringAsync(cancellationToken);
         HttpResponseMessage response = path switch
         {
             _ when path.Contains(".well-known/openid-configuration") => Json("""
@@ -46,20 +57,51 @@ public sealed class FakeLxnsHandler : HttpMessageHandler
                  "token_endpoint_auth_methods_supported":["client_secret_basic"],"scopes_supported":["openid"]}
                 """),
             _ when path.Contains("jwks") => Json(Jwks()),
-            _ when path.Contains("token") => Json(Token()),
+            _ when path.Contains("token") => TokenResponse(body),
             _ => Json("{}"),
         };
-        return Task.FromResult(response);
+        return response;
     }
 
-    private string Token()
+    private HttpResponseMessage TokenResponse(string? body)
+    {
+        TokenBodies.Add(body ?? "");
+        bool refresh = JsonValue(body, "grant_type") == "refresh_token";
+        string? presented = JsonValue(body, "refresh_token");
+        string? refreshToken = !refresh
+            ? "refresh-1"
+            : Rotated.Count > 0
+                ? Rotated.Dequeue()
+                : presented + "-next";
+        return Json(Token(refreshToken));
+    }
+
+    private static string? JsonValue(string? body, string key)
+    {
+        if (body is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(body);
+            return document.RootElement.TryGetProperty(key, out JsonElement value) ? value.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private string Token(string? refreshToken)
     {
         JsonWebTokenHandler handler = new();
         string idToken = handler.CreateToken(new SecurityTokenDescriptor
         {
             Issuer = "https://lxns.test",
             Audience = ClientId,
-            Subject = new ClaimsIdentity([new Claim("sub", "lxns-user"), new Claim("nonce", Nonce ?? "")]),
+            Subject = new ClaimsIdentity([new Claim("sub", Subject), new Claim("nonce", Nonce ?? "")]),
             Expires = DateTime.UtcNow.AddMinutes(5),
             SigningCredentials = new SigningCredentials(new RsaSecurityKey(_rsa) { KeyId = "k1" }, "RS256"),
         });
@@ -68,7 +110,7 @@ public sealed class FakeLxnsHandler : HttpMessageHandler
         {
             access_token = "lxns-access",
             expires_in = 300,
-            refresh_token = "refresh-1",
+            refresh_token = refreshToken,
             id_token = idToken,
         });
     }
@@ -220,6 +262,91 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
         HttpResponseMessage response = await client.GetAsync("/oauth/callback/lxns?code=x&state=missing");
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("unknown_binding", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task RefreshedTokenIsPersistedAndUsedAfterARestart()
+    {
+        factory.ResetDatabase();
+        factory.Handler.Subject = "lxns-user-rotated";
+        factory.Handler.Rotated.Clear();
+        factory.Handler.TokenBodies.Clear();
+        User user = await SeedOAuthLinkAsync("refresh-1");
+        LxnsAuthorizer authorizer = Authorizer();
+
+        factory.Handler.Rotated.Enqueue("refresh-2");
+        IdentityLink identity = await IdentityAsync(user.Id);
+        Assert.Equal("refresh-1", identity.RefreshToken);
+
+        await authorizer.GetAccessTokenAsync(identity);
+
+        Assert.Equal("refresh-2", await StoredRefreshAsync(user.Id));
+        Assert.Contains("refresh-1", factory.Handler.TokenBodies[^1]);
+
+        // Simulate a restart: drop the cached access token and reload the identity from the row.
+        authorizer.Invalidate(identity);
+        identity = await IdentityAsync(user.Id);
+        Assert.Equal("refresh-2", identity.RefreshToken);
+        await authorizer.GetAccessTokenAsync(identity);
+        Assert.Contains("refresh-2", factory.Handler.TokenBodies[^1]);
+        Assert.Equal("refresh-2-next", await StoredRefreshAsync(user.Id));
+    }
+
+    [Fact]
+    public async Task StaleRefreshDoesNotClobberANewerStoredToken()
+    {
+        factory.ResetDatabase();
+        factory.Handler.Subject = "lxns-user-cas";
+        User user = await SeedOAuthLinkAsync("newer");
+
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProviderTokenStore store = scope.ServiceProvider.GetRequiredService<ProviderTokenStore>();
+
+        await store.SaveRefreshedAsync(user.Id, ProberType.Lxns, "older", "stale");
+        Assert.Equal("newer", await StoredRefreshAsync(user.Id));
+
+        await store.SaveRefreshedAsync(user.Id, ProberType.Lxns, "newer", "newest");
+        Assert.Equal("newest", await StoredRefreshAsync(user.Id));
+    }
+
+    private LxnsAuthorizer Authorizer() =>
+        Assert.IsType<LxnsAuthorizer>(factory.Services.GetRequiredService<ProviderAuthorizerResolver>()
+            .Get(ProberType.Lxns));
+
+    private async Task<IdentityLink> IdentityAsync(Guid userId)
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        return (await scope.ServiceProvider.GetRequiredService<ProviderLinkStore>()
+            .GetActiveAsync(userId, ProberType.Lxns))!;
+    }
+
+    private async Task<string> StoredRefreshAsync(Guid userId)
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        LinkRow link = await context.ProviderLinks.SingleAsync(x => x.UserId == userId);
+        Assert.NotNull(link.ProtectedRefreshToken);
+        return scope.ServiceProvider.GetRequiredService<SecretProtector>().Unprotect(link.ProtectedRefreshToken);
+    }
+
+    private async Task<User> SeedOAuthLinkAsync(string refreshToken)
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        User user = new() { DisplayName = "rotated-user" };
+        context.Users.Add(user);
+        context.ProviderLinks.Add(new LinkRow
+        {
+            UserId = user.Id,
+            Provider = ProberType.Lxns,
+            Subject = "sub:" + factory.Handler.Subject,
+            State = Persistence.ProviderLinkState.Active,
+            CredentialKind = CredentialKind.OAuth,
+            ProtectedRefreshToken = scope.ServiceProvider.GetRequiredService<SecretProtector>()
+                .Protect(refreshToken),
+        });
+        await context.SaveChangesAsync();
+        return user;
     }
 
     private async Task<User> SeedUserAsync()

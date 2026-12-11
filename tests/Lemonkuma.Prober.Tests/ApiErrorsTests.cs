@@ -146,16 +146,6 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
             TimeSpan.FromMinutes(5), OAuthFactory.Issuer);
     }
 
-    private async Task<string> PersonalTokenAsync(User user)
-    {
-        HttpClient client = factory.NewClient();
-        client.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
-        HttpResponseMessage response = await client.PostAsync("/api/personal-token",
-            new FormUrlEncodedContent([]));
-        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.GetProperty("token").GetString()!;
-    }
-
     private static HttpClient Bearer(HttpClient client, string token)
     {
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -238,7 +228,7 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         (User user, _, _) = await CreateAccessAsync(await CreateAppAsync());
-        Bearer(client, await PersonalTokenAsync(user));
+        Bearer(client, await factory.IssueAsync(user));
 
         (string Path, HttpStatusCode Status, string Code)[] cases =
         [
@@ -263,7 +253,7 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         (User user, _, _) = await CreateAccessAsync(await CreateAppAsync());
-        Bearer(client, await PersonalTokenAsync(user));
+        Bearer(client, await factory.IssueAsync(user));
 
         (HttpStatusCode status, JsonElement body, HttpResponseMessage response) =
             await GetAsync(client, "/api/probe/thrown/not-found", requestId: "trace-from-bot");
@@ -445,35 +435,15 @@ public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactor
 public sealed class BearerAuthLogTests(RateLimitApiFactory factory)
     : IClassFixture<RateLimitApiFactory>
 {
-    private async Task<User> CreateUserAsync()
-    {
-        using IServiceScope scope = factory.Services.CreateScope();
-        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        User user = new() { DisplayName = "rate-" + Guid.NewGuid().ToString("N") };
-        context.Users.Add(user);
-        await context.SaveChangesAsync();
-        return user;
-    }
-
-    private async Task<string> PersonalTokenAsync(User user)
-    {
-        HttpClient client = factory.NewClient();
-        client.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
-        HttpResponseMessage response = await client.PostAsync("/api/personal-token",
-            new FormUrlEncodedContent([]));
-        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.GetProperty("token").GetString()!;
-    }
-
     [Fact]
     public async Task RateLimitedPersonalTokenLogsTheRequestId()
     {
         factory.ResetDatabase();
         factory.Capture.Clear();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("rate");
         HttpClient client = factory.NewClient();
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync(user));
+            new AuthenticationHeaderValue("Bearer", await factory.IssueAsync(user));
 
         (HttpStatusCode first, _) = await SendAsync(client, "/api/probe/secure");
         (HttpStatusCode second, JsonElement body) = await SendAsync(client, "/api/probe/secure");

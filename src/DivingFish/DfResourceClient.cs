@@ -25,7 +25,10 @@ public class DfResourceClient : DfClient
     {
     }
 
-    /// <summary>The full catalog, conditional on the last ETag; a 304 returns the cached list.</summary>
+    /// <summary>
+    /// The full catalog, conditional on the last ETag; a 304 returns the cached list. The ETag lives
+    /// in-process, keyed by handler: a restarted process's first call revalidates without one.
+    /// </summary>
     public Task<List<Song>> GetSongsAsync(CancellationToken cancellationToken = default) =>
         UpstreamRequestPolicy.ExecuteAsync(() => FetchSongsAsync(cancellationToken), cancellationToken);
 

@@ -10,7 +10,7 @@
 
 ## 0. 结论摘要
 
-1. **有死线。** DivingFish 的 `Developer-Token` 与 `/dev/*`、`/query/plate`、`/channel_to_qq` 于 **2027-01-01 00:00 (UTC+8)** 停止服务，之后一律 `410 Gone`。距今天 22 天。`src/DivingFish/DfDeveloperClient.cs` 整个类都站在死线上，`GetRecordsInVersionAsync` 也在其中。
+1. **有死线。** DivingFish 的 `Developer-Token` 与 `/dev/*`、`/query/plate`、`/channel_to_qq` 于 **2027-01-01 00:00 (UTC+8)** 停止服务，之后一律 `410 Gone`。距今天 22 天。`src/DivingFish/DfDeveloperClient.cs`（2026-12-11 已删除，端点并入 Bearer client）整个类都站在死线上，`GetRecordsInVersionAsync` 也在其中。
 2. **Bearer 改变的是查询对象的确定方式。** `/player/records` 等 Bearer 端点不再接受 `qq` / `username`，用户由令牌决定。client 的形态要从「一个长生命周期 token + 每次传 qq」改成「每用户短期 token + 换票/缓存」。这是接口语义变化，不是新增参数。
 3. **两家上游都已上线 OAuth。** Lxns 于 2025-08-01 上线 OAuth 并明言「旨在替代个人 API 密钥」；DivingFish 的 OAuth 为 `Developer-Token` 的唯一替代方案，且为无浏览器的 bot 准备了设备码。Lxns 还已上线带 OAuth 的远程 MCP 服务器。这直接冲击 ADR-0003（内嵌 MCP）与 ADR-0005（暂缓 OAuth）的前提（0005 已由 ADR-0006 取代）。
 4. **两套 client 都落后于各自文档。** DivingFish 缺服务端过滤、ETag、单曲/牌子 Bearer 端点、写 HTML、用户资料类端点；Lxns 缺 OAuth、个人资料端点、套装进度、称号（trophy）类型与一批模型字段。
@@ -24,10 +24,10 @@
 
 | 项 | 上游依据 | 本仓库 | 影响 |
 |---|---|---|---|
-| `Developer-Token` 整体废弃 | `doc/docs/developer/zh-api-document.md` §2.3；`oauth-migration.md` 顶部 warning | `DfClient.cs:30` 基地址、`DfDeveloperClient.cs:6` 构造头 | 22 天后全部 410 |
-| `/dev/player/records` | §2.3 废弃清单 | `DfDeveloperClient.cs:9,12` | 改 `/player/records`（Bearer） |
-| `/dev/player/record` | §2.3 废弃清单 | `DfDeveloperClient.cs:16-31` | 改 `/player/record`（Bearer，body `music_id`） |
-| `/query/plate` | §3.1.8 标注废弃 | `DfDeveloperClient.cs:36-46` | 改 `/player/plate`（Bearer，body `version` 列表），或并入 `/player/records?version=` |
+| `Developer-Token` 整体废弃 | `doc/docs/developer/zh-api-document.md` §2.3；`oauth-migration.md` 顶部 warning | `DfClient.cs:30` 基地址；原 `DfDeveloperClient` 构造头（已删） | 22 天后全部 410 |
+| `/dev/player/records` | §2.3 废弃清单 | 原 `DfDeveloperClient.cs:9,12`（已删） | 改 `/player/records`（Bearer） |
+| `/dev/player/record` | §2.3 废弃清单 | 原 `DfDeveloperClient.cs:16-31`（已删） | 改 `/player/record`（Bearer，body `music_id`） |
+| `/query/plate` | §3.1.8 标注废弃 | 原 `DfDeveloperClient.cs:36-46`（已删） | 改 `/player/plate`（Bearer，body `version` 列表），或并入 `/player/records?version=` |
 | 换票后不接受 `qq`/`username` | `oauth-api-document.md` §9 | 所有 Dev 方法都接受 qq/username 入参 | 方法签名/调用方要改 |
 | 401/403/429 语义 | §2.5 错误表；§10 配额 | `DfClient.EnsureSuccessAsync` 只取 `message` | 需要可区分的异常类型（换票、重新授权、退避） |
 | 隐私用户不再 403 | `oauth-api-document.md` §9.6 | 上游行为变化，client 无需改 | 语义备忘 |
@@ -110,7 +110,7 @@
 
 ## 4. 建议的改动顺序
 
-1. **DivingFish OAuth 客户端**（发现文档 + 设备码 + 换票 + refresh + 撤销 + 令牌缓存/退避），`DfBearerClient` 替换 `DfDeveloperClient` 的读路径与 `GetRecordsInVersionAsync`。
+1. **DivingFish OAuth 客户端**（发现文档 + 设备码 + 换票 + refresh + 撤销 + 令牌缓存/退避），`DfBearerClient` 替换原 `DfDeveloperClient`（已删）的读路径与 `GetRecordsInVersionAsync`。
 2. **`/player/records` 服务端过滤**，替代整份拉取；`plate`/`version` 参数承接原 `query/plate`。
 3. **`Import-Token` 路径保持不动**，只让它与 Bearer 共用解析层。
 4. **Lxns OAuth 客户端与 Bearer 个人 client**，`read_user_profile` / `read_user_token` 端点。

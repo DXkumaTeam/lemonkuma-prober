@@ -1,7 +1,6 @@
 using Lemonkuma.Prober.Authorization.Hosting;
 using Lemonkuma.Prober.Authorization.Server;
 using Lemonkuma.Prober.DivingFish;
-using Lemonkuma.Prober.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -10,7 +9,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Xunit;
-using User = Lemonkuma.Prober.Persistence.User;
 
 namespace Lemonkuma.Prober.Tests;
 
@@ -39,22 +37,6 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
            "level_label":"Basic","title":"h1","type":"SD","ds":13,"dxScore":1400,"ra":320,"rate":"sss"}]}
         """;
 
-    private async Task<string> PersonalTokenAsync()
-    {
-        using IServiceScope scope = factory.Services.CreateScope();
-        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        User user = new() { DisplayName = "self-check" };
-        context.Users.Add(user);
-        await context.SaveChangesAsync();
-
-        HttpClient unauthenticated = factory.NewClient();
-        unauthenticated.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
-        HttpResponseMessage response = await unauthenticated.PostAsync("/api/personal-token",
-            new FormUrlEncodedContent([]));
-        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.GetProperty("token").GetString()!;
-    }
-
     [Fact]
     public async Task AliveAndTestDataAreEchoed()
     {
@@ -64,7 +46,7 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
         factory.Handler.Respond(json: TestDataJson);
         HttpClient client = factory.NewClient();
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
+            new AuthenticationHeaderValue("Bearer", await factory.IssueToNewUserAsync("self-check"));
 
         HttpResponseMessage response = await client.GetAsync("/api/upstream/divingfish/self-check");
         string text = await response.Content.ReadAsStringAsync();
@@ -90,7 +72,7 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
         factory.Handler.Respond(HttpStatusCode.InternalServerError, """{"status":"error"}""");
         HttpClient client = factory.NewClient();
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
+            new AuthenticationHeaderValue("Bearer", await factory.IssueToNewUserAsync("self-check"));
 
         HttpResponseMessage response = await client.GetAsync("/api/upstream/divingfish/self-check");
         string text = await response.Content.ReadAsStringAsync();
@@ -112,7 +94,7 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
         factory.Handler.DelayThenRespond(TimeSpan.FromMilliseconds(400));
         HttpClient client = factory.NewClient();
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
+            new AuthenticationHeaderValue("Bearer", await factory.IssueToNewUserAsync("self-check"));
 
         HttpResponseMessage response = await client.GetAsync("/api/upstream/divingfish/self-check");
         using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -144,7 +126,7 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
         factory.Handler.Respond(json: """{"items":[{"text":"ad"}]}""");
         HttpClient client = factory.NewClient();
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
+            new AuthenticationHeaderValue("Bearer", await factory.IssueToNewUserAsync("self-check"));
 
         HttpResponseMessage messages = await client.GetAsync("/api/upstream/divingfish/messages");
         using JsonDocument messageBody = JsonDocument.Parse(await messages.Content.ReadAsStringAsync());
@@ -166,7 +148,7 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
         factory.Handler.Respond(HttpStatusCode.NotFound, """{"message":"non-exist"}""");
         HttpClient client = factory.NewClient();
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
+            new AuthenticationHeaderValue("Bearer", await factory.IssueToNewUserAsync("self-check"));
 
         HttpResponseMessage available =
             await client.GetAsync("/api/upstream/divingfish/token-available?import_token=imp-1");
@@ -188,7 +170,7 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
+            new AuthenticationHeaderValue("Bearer", await factory.IssueToNewUserAsync("self-check"));
 
         HttpResponseMessage response = await client.GetAsync("/api/upstream/divingfish/token-available");
         using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

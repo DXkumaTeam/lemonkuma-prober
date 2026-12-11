@@ -351,7 +351,6 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
         using (IServiceScope scope = factory.Services.CreateScope())
         {
             ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-            LinkRow? _ = null;
             PendingBindingRow row = await context.PendingBindings.SingleAsync(x => x.Key == "state-pending");
             Assert.DoesNotContain("verifier", row.Payload);
             PendingBinding? taken = await scope.ServiceProvider.GetRequiredService<PendingBindingStore>()

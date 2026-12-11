@@ -42,7 +42,10 @@ public sealed class NumberFilter
                         : throw new InvalidOperationException("NumberFilter has no constraint.");
 }
 
-/// <summary>Server-side filters for <c>GET /player/records</c>; unset properties are omitted.</summary>
+/// <summary>
+/// Server-side filters for <c>GET /player/records</c>; unset properties are omitted. Client-only for
+/// now: the data session does not pass a filter through yet.
+/// </summary>
 public sealed class RecordFilter
 {
     public string? Title { get; set; }

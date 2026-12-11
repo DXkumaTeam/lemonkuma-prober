@@ -19,16 +19,6 @@ namespace Lemonkuma.Prober.Tests;
 
 public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFactory>
 {
-    private async Task<User> CreateUserAsync()
-    {
-        using IServiceScope scope = factory.Services.CreateScope();
-        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        User user = new() { DisplayName = "players-" + Guid.NewGuid().ToString("N") };
-        context.Users.Add(user);
-        await context.SaveChangesAsync();
-        return user;
-    }
-
     private async Task LinkAsync(User user, ProberType provider,
         EState state = EState.Active, string? subject = null)
     {
@@ -49,16 +39,6 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
         using IServiceScope scope = factory.Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<RecordSyncService>()
             .SyncProviderAsync(user.Id, provider, true);
-    }
-
-    private async Task<string> PersonalTokenAsync(User user)
-    {
-        HttpClient client = factory.NewClient();
-        client.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
-        HttpResponseMessage response = await client.PostAsync("/api/personal-token",
-            new FormUrlEncodedContent([]));
-        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.GetProperty("token").GetString()!;
     }
 
     private async Task<App> CreateAppAsync()
@@ -132,11 +112,11 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task MeReturnsTheSnapshotAsACommonUser()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("本人");
         await SyncAsync(user);
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me");
 
@@ -153,8 +133,8 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     {
         factory.ResetAll();
         App app = await CreateAppAsync();
-        User caller = await CreateUserAsync();
-        User owner = await CreateUserAsync();
+        User caller = await factory.CreateUserAsync("players");
+        User owner = await factory.CreateUserAsync("players");
         await LinkAsync(owner, ProberType.Lxns);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("他人");
         await SyncAsync(owner);
@@ -183,8 +163,8 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     {
         factory.ResetAll();
         App app = await CreateAppAsync();
-        User caller = await CreateUserAsync();
-        User owner = await CreateUserAsync();
+        User caller = await factory.CreateUserAsync("players");
+        User owner = await factory.CreateUserAsync("players");
         await LinkAsync(owner, ProberType.Lxns);
         await LinkAsync(owner, ProberType.DivingFish, EState.NeedsPermission);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("受限");
@@ -204,7 +184,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
         Assert.Equal(HttpStatusCode.Forbidden, maskedStatus);
         Assert.Equal("MASKED", masked.GetProperty("code").GetString());
 
-        HttpClient self = Bearer(await PersonalTokenAsync(owner));
+        HttpClient self = Bearer(await factory.IssueAsync(owner));
         (HttpStatusCode selfStatus, JsonElement selfBody) = await GetAsync(self, "/players/me");
         Assert.Equal(HttpStatusCode.OK, selfStatus);
         Assert.Equal("受限", selfBody.GetProperty("name").GetString());
@@ -214,14 +194,14 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task BestsAreOrderedByRatingAndCarryCommonRecords()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("bests",
             FakeSnapshots.Record(101, ChartType.Standard, Difficulty.Basic) with { DXRating = 100 },
             FakeSnapshots.Record(102, ChartType.DX, Difficulty.Expert) with { DXRating = 300 },
             FakeSnapshots.Record(103, ChartType.Standard, Difficulty.Master) with { DXRating = 200 });
         await SyncAsync(user);
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me/bests");
 
@@ -237,7 +217,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     {
         factory.ResetAll();
         App app = await CreateAppAsync();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("scope");
         await SyncAsync(user);
@@ -253,11 +233,11 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task FailedFirstPullAnswersUpstreamErrorAndKeepsFailing()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         factory.Upstream.Lxns.FailNext = new Lxns.LxnsApiException(
             Lxns.LxnsApiError.RateLimited, "busy", (HttpStatusCode)429);
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode firstStatus, JsonElement first) = await GetAsync(client, "/players/me");
         Assert.Equal(HttpStatusCode.BadGateway, firstStatus);
@@ -274,7 +254,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task DelayedPullTimesOutAndIsRetriedOnce()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         RecordingHandler handler = new();
         handler.DelayThenRespond(TimeSpan.FromMilliseconds(400));
@@ -282,7 +262,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
         factory.Sources.Wire = true;
         factory.Sources.Handler = handler;
         factory.Sources.Timeout = TimeSpan.FromMilliseconds(100);
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me");
 
@@ -296,7 +276,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task ServerErrorIsRetriedOnceThenSucceeds()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.DivingFish);
         RecordingHandler handler = new();
         handler.Respond(HttpStatusCode.InternalServerError, """{"status":"error","message":"boom"}""");
@@ -305,7 +285,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
             """);
         factory.Sources.Wire = true;
         factory.Sources.Handler = handler;
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me");
 
@@ -318,13 +298,13 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task RateLimitedPullIsNotRetried()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.DivingFish);
         RecordingHandler handler = new();
         handler.Respond((HttpStatusCode)429, """{"status":"error","message":"busy"}""");
         factory.Sources.Wire = true;
         factory.Sources.Handler = handler;
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me");
 
@@ -359,7 +339,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     {
         factory.ResetAll();
         App app = await CreateAppAsync();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         DateTimeOffset now = factory.Clock.GetUtcNow();
         DateTimeOffset day = new(now.UtcDateTime.Date, TimeSpan.Zero);
         DateTimeOffset minute = new(now.UtcDateTime.AddTicks(-(now.UtcDateTime.Ticks % TimeSpan.TicksPerMinute)),
@@ -399,7 +379,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     {
         factory.ResetAll();
         App app = await CreateAppAsync();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("一致",
             FakeSnapshots.Record(101, ChartType.Standard, Difficulty.Basic));
@@ -421,14 +401,14 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task BestsAreCappedAtFifty()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         CommonRecord[] records = Enumerable.Range(1, 55)
             .Select(i => FakeSnapshots.Record(i, ChartType.Standard, Difficulty.Basic) with { DXRating = i })
             .ToArray();
         factory.Upstream.Lxns.Next = FakeSnapshots.With("cap", records);
         await SyncAsync(user);
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me/bests");
 
@@ -443,8 +423,8 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     {
         factory.ResetAll();
         App app = await CreateAppAsync();
-        User caller = await CreateUserAsync();
-        User owner = await CreateUserAsync();
+        User caller = await factory.CreateUserAsync("players");
+        User owner = await factory.CreateUserAsync("players");
         await LinkAsync(owner, ProberType.Lxns);
         await LinkAsync(owner, ProberType.DivingFish, EState.NeedsPermission);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("受限",
@@ -483,14 +463,14 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task RecordPagesAreBoundedAndOutOfRangeIsEmpty()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         CommonRecord[] records = Enumerable.Range(1, 60)
             .Select(i => FakeSnapshots.Record(i, ChartType.Standard, Difficulty.Basic))
             .ToArray();
         factory.Upstream.Lxns.Next = FakeSnapshots.With("pages", records);
         await SyncAsync(user);
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode firstStatus, JsonElement first) = await GetAsync(client, "/players/me/records");
         Assert.Equal(HttpStatusCode.OK, firstStatus);
@@ -512,11 +492,11 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task InvalidPageIsRejected()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("invalid");
         await SyncAsync(user);
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         foreach (string page in new[] { "abc", "0", "-2" })
         {
@@ -530,14 +510,14 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task AllMatchesTheFullPageSetAndIsOrdered()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         CommonRecord[] records = Enumerable.Range(1, 60)
             .Select(i => FakeSnapshots.Record(i, ChartType.Standard, Difficulty.Basic))
             .ToArray();
         factory.Upstream.Lxns.Next = FakeSnapshots.With("all", records);
         await SyncAsync(user);
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me/records/all");
 
@@ -561,11 +541,11 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task EmptyRecordsAreAnEmptyArray()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("empty");
         await SyncAsync(user);
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me/records");
         Assert.Equal(HttpStatusCode.OK, status);
@@ -581,7 +561,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     {
         factory.ResetAll();
         App app = await CreateAppAsync();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("scope");
         await SyncAsync(user);
@@ -600,8 +580,8 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     {
         factory.ResetAll();
         App app = await CreateAppAsync();
-        User caller = await CreateUserAsync();
-        User owner = await CreateUserAsync();
+        User caller = await factory.CreateUserAsync("players");
+        User owner = await factory.CreateUserAsync("players");
         await LinkAsync(owner, ProberType.Lxns);
         await LinkAsync(owner, ProberType.DivingFish, EState.NeedsPermission);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("masked",
@@ -630,14 +610,14 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task AmbiguousSongNeedsAnExplicitType()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("amb",
             FakeSnapshots.Record(101, ChartType.Standard, Difficulty.Basic),
             FakeSnapshots.Record(101, ChartType.DX, Difficulty.Basic),
             FakeSnapshots.Record(202, ChartType.Standard, Difficulty.Expert));
         await SyncAsync(user);
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode ambiguousStatus, JsonElement ambiguous) =
             await GetAsync(client, "/players/me/records/101");
@@ -667,12 +647,12 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task SingleRecordRejectsBadInputAndMissingRows()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
+        User user = await factory.CreateUserAsync("players");
         await LinkAsync(user, ProberType.Lxns);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("single",
             FakeSnapshots.Record(101, ChartType.Standard, Difficulty.Basic));
         await SyncAsync(user);
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         foreach (string path in new[]
                  {
@@ -695,8 +675,8 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     {
         factory.ResetAll();
         App app = await CreateAppAsync();
-        User caller = await CreateUserAsync();
-        User owner = await CreateUserAsync();
+        User caller = await factory.CreateUserAsync("players");
+        User owner = await factory.CreateUserAsync("players");
         await LinkAsync(owner, ProberType.Lxns);
         await LinkAsync(owner, ProberType.DivingFish, EState.NeedsPermission);
         factory.Upstream.Lxns.Next = FakeSnapshots.With("one",
@@ -724,7 +704,7 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
         Assert.Equal(HttpStatusCode.Forbidden, maskedStatus);
         Assert.Equal("MASKED", maskedBody.GetProperty("code").GetString());
 
-        HttpClient self = Bearer(await PersonalTokenAsync(owner));
+        HttpClient self = Bearer(await factory.IssueAsync(owner));
         (HttpStatusCode selfStatus, _) = await GetAsync(self, "/players/me/records/101");
         Assert.Equal(HttpStatusCode.OK, selfStatus);
     }
@@ -733,8 +713,8 @@ public sealed class PlayersApiTests(SyncFactory factory) : IClassFixture<SyncFac
     public async Task UserWithoutLinkHasNoProfile()
     {
         factory.ResetAll();
-        User user = await CreateUserAsync();
-        HttpClient client = Bearer(await PersonalTokenAsync(user));
+        User user = await factory.CreateUserAsync("players");
+        HttpClient client = Bearer(await factory.IssueAsync(user));
 
         (HttpStatusCode status, JsonElement body) = await GetAsync(client, "/players/me");
         Assert.Equal(HttpStatusCode.NotFound, status);

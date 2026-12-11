@@ -60,27 +60,6 @@ public sealed class McpServerTests(OAuthFactory factory) : IClassFixture<OAuthFa
     private static string Text(JsonElement result) =>
         result.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString() ?? "";
 
-    private async Task<User> CreateUserAsync(string name)
-    {
-        using IServiceScope scope = factory.Services.CreateScope();
-        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        User user = new() { DisplayName = name };
-        context.Users.Add(user);
-        await context.SaveChangesAsync();
-        return user;
-    }
-
-    private async Task<string> PersonalTokenAsync(HttpClient client, User user)
-    {
-        client.DefaultRequestHeaders.Remove("X-Kuma-User");
-        client.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
-        HttpResponseMessage response = await client.PostAsync("/api/personal-token",
-            new FormUrlEncodedContent(new Dictionary<string, string>()));
-        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        client.DefaultRequestHeaders.Remove("X-Kuma-User");
-        return document.RootElement.GetProperty("token").GetString()!;
-    }
-
     [Fact]
     public async Task MissingTokenReturnsMcpStyleError()
     {
@@ -103,15 +82,15 @@ public sealed class McpServerTests(OAuthFactory factory) : IClassFixture<OAuthFa
     {
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
-        User alice = await CreateUserAsync("mcp-alice");
-        User bob = await CreateUserAsync("mcp-bob");
+        User alice = await factory.CreateUserAsync("mcp-alice");
+        User bob = await factory.CreateUserAsync("mcp-bob");
 
-        string aliceToken = await PersonalTokenAsync(client, alice);
+        string aliceToken = await factory.IssueAsync(alice);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", aliceToken);
         JsonElement who = await CallToolAsync(client, "whoami");
         Assert.Contains(alice.Id.ToString(), Text(who));
 
-        string bobToken = await PersonalTokenAsync(client, bob);
+        string bobToken = await factory.IssueAsync(bob);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bobToken);
         JsonElement whoBob = await CallToolAsync(client, "whoami");
         Assert.Contains(bob.Id.ToString(), Text(whoBob));
@@ -123,8 +102,8 @@ public sealed class McpServerTests(OAuthFactory factory) : IClassFixture<OAuthFa
     {
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
-        User user = await CreateUserAsync("mcp-scope");
-        string token = await PersonalTokenAsync(client, user);
+        User user = await factory.CreateUserAsync("mcp-scope");
+        string token = await factory.IssueAsync(user);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         JsonElement synced = await CallToolAsync(client, "trigger_sync", new { provider = "lxns" });
@@ -143,8 +122,8 @@ public sealed class McpServerTests(OAuthFactory factory) : IClassFixture<OAuthFa
     {
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
-        User owner = await CreateUserAsync("mcp-owner");
-        User stranger = await CreateUserAsync("mcp-stranger");
+        User owner = await factory.CreateUserAsync("mcp-owner");
+        User stranger = await factory.CreateUserAsync("mcp-stranger");
 
         using (IServiceScope scope = factory.Services.CreateScope())
         {
@@ -158,12 +137,12 @@ public sealed class McpServerTests(OAuthFactory factory) : IClassFixture<OAuthFa
             await context.SaveChangesAsync();
         }
 
-        string ownerToken = await PersonalTokenAsync(client, owner);
+        string ownerToken = await factory.IssueAsync(owner);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
         JsonElement ownerLinks = await CallToolAsync(client, "list_links");
         Assert.Contains("Lxns", Text(ownerLinks));
 
-        string strangerToken = await PersonalTokenAsync(client, stranger);
+        string strangerToken = await factory.IssueAsync(stranger);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", strangerToken);
         JsonElement strangerLinks = await CallToolAsync(client, "list_links");
         Assert.DoesNotContain("Lxns", Text(strangerLinks));
@@ -178,8 +157,8 @@ public sealed class McpServerTests(OAuthFactory factory) : IClassFixture<OAuthFa
     {
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
-        User user = await CreateUserAsync("mcp-noscope");
-        string token = await PersonalTokenAsync(client, user);
+        User user = await factory.CreateUserAsync("mcp-noscope");
+        string token = await factory.IssueAsync(user);
 
         // A personal token always has all scopes; take a JWT narrowed to profile.read instead.
         (string access, _) = await OAuthTokenAsync(client, user, Scope.ProfileRead);

@@ -25,24 +25,10 @@ public sealed class LxnsDataSession(IProviderAuthorizer authorizer, ProviderLink
         }, cancellationToken);
 
     private async Task<T> WithClientAsync<T>(Func<LxnsOAuthDataClient, Task<T>> action,
-        CancellationToken cancellationToken)
-    {
-        return await UpstreamRequestPolicy.ExecuteAsync(
-            () => CallAsync(action, cancellationToken), cancellationToken,
-            exception =>
-            {
-                if (exception is LxnsApiException { Kind: LxnsApiError.Unauthorized })
-                {
-                    authorizer.Invalidate(link);
-                    return true;
-                }
-
-                return UpstreamRequestPolicy.ShouldRetry(exception, cancellationToken);
-            });
-    }
-
-    private async Task<T> CallAsync<T>(Func<LxnsOAuthDataClient, Task<T>> action, CancellationToken cancellationToken) =>
-        await action(await CreateClientAsync(cancellationToken));
+        CancellationToken cancellationToken) =>
+        await UpstreamRequestPolicy.ExecuteWithRefreshAsync(
+            () => CreateClientAsync(cancellationToken), action, () => authorizer.Invalidate(link),
+            exception => exception is LxnsApiException { Kind: LxnsApiError.Unauthorized }, cancellationToken);
 
     private async Task<LxnsOAuthDataClient> CreateClientAsync(CancellationToken cancellationToken)
     {

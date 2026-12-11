@@ -28,7 +28,7 @@
 | `/dev/player/records` | §2.3 废弃清单 | 原 `DfDeveloperClient.cs:9,12`（已删） | 改 `/player/records`（Bearer） |
 | `/dev/player/record` | §2.3 废弃清单 | 原 `DfDeveloperClient.cs:16-31`（已删） | 改 `/player/record`（Bearer，body `music_id`） |
 | `/query/plate` | §3.1.8 标注废弃 | 原 `DfDeveloperClient.cs:36-46`（已删） | 改 `/player/plate`（Bearer，body `version` 列表），或并入 `/player/records?version=` |
-| 换票后不接受 `qq`/`username` | `oauth-api-document.md` §9 | 所有 Dev 方法都接受 qq/username 入参 | 方法签名/调用方要改 |
+| 换票后不接受 `qq`/`username` | `oauth-api-document.md` §9 | `DfBearerClient`/`DfPersonalClient` 均不收 qq/username（原 `DfDeveloperClient` 带该入参，已删） | 已改：Bearer 后按令牌身份取数，方法签名无需再传 |
 | 401/403/429 语义 | §2.5 错误表；§10 配额 | `DfClient.EnsureSuccessAsync` 只取 `message` | 需要可区分的异常类型（换票、重新授权、退避） |
 | 隐私用户不再 403 | `oauth-api-document.md` §9.6 | 上游行为变化，client 无需改 | 语义备忘 |
 

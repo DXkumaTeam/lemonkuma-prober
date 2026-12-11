@@ -11,6 +11,8 @@ namespace Lemonkuma.Prober.Authorization.Hosting;
 /// </summary>
 public sealed class ProviderTokenStore(ProberDbContext context, SecretProtector protector)
 {
+    private readonly ProviderLinkIdentity identity = new(protector);
+
     public async Task<string?> SaveRefreshedAsync(Guid userId, ProberType provider,
         string? previousRefreshToken, string refreshToken, CancellationToken cancellationToken = default)
     {
@@ -23,7 +25,7 @@ public sealed class ProviderTokenStore(ProberDbContext context, SecretProtector 
 
         if (!Matches(link, previousRefreshToken))
         {
-            return ProviderLinkIdentity.RefreshTokenOf(link, protector);
+            return identity.RefreshTokenOf(link);
         }
 
         Apply(link, refreshToken);
@@ -38,7 +40,7 @@ public sealed class ProviderTokenStore(ProberDbContext context, SecretProtector 
             await context.Entry(link).ReloadAsync(cancellationToken);
             if (!Matches(link, previousRefreshToken))
             {
-                return ProviderLinkIdentity.RefreshTokenOf(link, protector);
+                return identity.RefreshTokenOf(link);
             }
 
             Apply(link, refreshToken);
@@ -55,6 +57,6 @@ public sealed class ProviderTokenStore(ProberDbContext context, SecretProtector 
 
     private bool Matches(ELink link, string? previousRefreshToken) =>
         previousRefreshToken is null ||
-        string.Equals(ProviderLinkIdentity.RefreshTokenOf(link, protector), previousRefreshToken,
+        string.Equals(identity.RefreshTokenOf(link), previousRefreshToken,
             StringComparison.Ordinal);
 }

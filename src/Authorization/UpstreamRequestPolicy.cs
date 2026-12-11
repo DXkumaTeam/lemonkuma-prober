@@ -19,6 +19,25 @@ public static class UpstreamRequestPolicy
         !cancellationToken.IsCancellationRequested && IsTransient(exception);
 
     /// <summary>
+    /// Runs an authenticated call that builds a fresh client per attempt; a first unauthorized
+    /// failure invalidates the cached token and retries, as does a transient failure.
+    /// </summary>
+    public static async Task<T> ExecuteWithRefreshAsync<T, TClient>(Func<Task<TClient>> createClient,
+        Func<TClient, Task<T>> call, Action invalidate, Func<Exception, bool> isUnauthorized,
+        CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => await call(await createClient()), cancellationToken,
+            exception =>
+            {
+                if (isUnauthorized(exception))
+                {
+                    invalidate();
+                    return true;
+                }
+
+                return ShouldRetry(exception, cancellationToken);
+            });
+
+    /// <summary>
     /// Runs an upstream call, retrying once. <paramref name="retryWhen"/> decides whether the first
     /// failure is retried (default: <see cref="ShouldRetry"/>) and may act before the retry — the
     /// data sessions drop their cached token there on a 401.

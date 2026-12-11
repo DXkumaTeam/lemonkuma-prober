@@ -4,7 +4,7 @@ using CommonClassRankEnum = Lemonkuma.Prober.Common.ClassRank;
 using CommonGradeRankEnum = Lemonkuma.Prober.Common.GradeRank;
 using CommonPlayer = Lemonkuma.Prober.Common.User;
 using CommonProberTypeEnum = Lemonkuma.Prober.Common.ProberType;
-using CommonTitleColorEnum = Lemonkuma.Prober.Common.TitleColor;
+using TitleColor = Lemonkuma.Prober.Common.TitleColor;
 
 namespace Lemonkuma.Prober.Lxns.Models;
 
@@ -80,7 +80,7 @@ public record Player
             Prober = CommonProberTypeEnum.Lxns,
             Name = player.Name,
             DXRating = player.DXRating,
-            TitleColor = player.Title?.Color ?? CommonTitleColorEnum.Normal,
+            TitleColor = player.Title?.Color ?? TitleColor.Normal,
             Title = player.Title?.Name ?? "なかよしmai友～！",
             ClassRank = player.ClassRank,
             GradeRank = MapGradeRank(player.GradeRank),

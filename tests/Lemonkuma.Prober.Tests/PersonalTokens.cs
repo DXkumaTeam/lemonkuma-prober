@@ -8,11 +8,12 @@ namespace Lemonkuma.Prober.Tests;
 /// <summary>Throwaway users and personal tokens for API tests that only need a caller.</summary>
 internal static class PersonalTokens
 {
+    /// <summary>Creates a user whose display name is exactly <paramref name="name"/> (admin lists match on it).</summary>
     public static async Task<User> CreateUserAsync(this OAuthFactory factory, string name)
     {
         using IServiceScope scope = factory.Services.CreateScope();
         ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        User user = new() { DisplayName = name + "-" + Guid.NewGuid().ToString("N") };
+        User user = new() { DisplayName = name };
         context.Users.Add(user);
         await context.SaveChangesAsync();
         return user;

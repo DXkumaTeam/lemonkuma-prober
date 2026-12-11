@@ -8,6 +8,8 @@ namespace Lemonkuma.Prober.Authorization.Hosting;
 /// <summary>Loads and stores provider links; refresh tokens stay encrypted at rest.</summary>
 public sealed class ProviderLinkStore(ProberDbContext context, SecretProtector protector, TimeProvider time)
 {
+    private readonly ProviderLinkIdentity identity = new(protector);
+
     public async Task<ProviderLink?> GetActiveAsync(Guid userId, ProberType provider,
         CancellationToken cancellationToken = default)
     {
@@ -16,7 +18,7 @@ public sealed class ProviderLinkStore(ProberDbContext context, SecretProtector p
 
         return link is null || link.State == Persistence.ProviderLinkState.Revoked
             ? null
-            : ProviderLinkIdentity.From(link, protector);
+            : identity.From(link);
     }
 
     public async Task<ELink> SaveAsync(Guid userId, ProberType provider, string subject, ProviderToken token,

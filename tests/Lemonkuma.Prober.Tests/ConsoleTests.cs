@@ -24,16 +24,6 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
     [GeneratedRegex("id=\"client-secret\">([^<]+)<")]
     private static partial Regex SecretPattern();
 
-    private async Task<User> CreateUserAsync(string name)
-    {
-        using IServiceScope scope = factory.Services.CreateScope();
-        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        User user = new() { DisplayName = name };
-        context.Users.Add(user);
-        await context.SaveChangesAsync();
-        return user;
-    }
-
     private static void AsUser(HttpClient client, User user)
     {
         client.DefaultRequestHeaders.Remove("X-Kuma-User");
@@ -84,7 +74,7 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
     public async Task CreationShowsTheSecretOnceAndTheConsentPageShowsTheApp()
     {
         factory.ResetDatabase();
-        User owner = await CreateUserAsync("console-owner");
+        User owner = await factory.CreateUserAsync("console-owner");
         HttpClient client = factory.NewClient();
         AsUser(client, owner);
 
@@ -120,8 +110,8 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
     public async Task WriteScopesWaitForReviewAndThenGrant()
     {
         factory.ResetDatabase();
-        User owner = await CreateUserAsync("console-writer");
-        User admin = await CreateUserAsync("console-admin");
+        User owner = await factory.CreateUserAsync("console-writer");
+        User admin = await factory.CreateUserAsync("console-admin");
         HttpClient client = factory.NewClient();
         AsUser(client, owner);
 
@@ -150,7 +140,7 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
     public async Task RotatingTheSecretInvalidatesTheOldOne()
     {
         factory.ResetDatabase();
-        User owner = await CreateUserAsync("console-rotate");
+        User owner = await factory.CreateUserAsync("console-rotate");
         HttpClient client = factory.NewClient();
         AsUser(client, owner);
         (_, string html) = await CreateAppAsync(client, "换钥应用", "Confidential", ScopeWire.ProfileRead);
@@ -182,7 +172,7 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
     public async Task DeletingAnAppRemovesItsAuthorizations()
     {
         factory.ResetDatabase();
-        User owner = await CreateUserAsync("console-delete");
+        User owner = await factory.CreateUserAsync("console-delete");
         HttpClient client = factory.NewClient();
         AsUser(client, owner);
         (_, string html) = await CreateAppAsync(client, "删除应用", "Confidential", ScopeWire.ProfileRead);
@@ -204,8 +194,8 @@ public sealed partial class ConsoleTests(OAuthFactory factory) : IClassFixture<O
     public async Task ValidationAndOwnershipAreEnforced()
     {
         factory.ResetDatabase();
-        User owner = await CreateUserAsync("console-validation");
-        User stranger = await CreateUserAsync("console-stranger");
+        User owner = await factory.CreateUserAsync("console-validation");
+        User stranger = await factory.CreateUserAsync("console-stranger");
         HttpClient client = factory.NewClient();
         AsUser(client, owner);
 

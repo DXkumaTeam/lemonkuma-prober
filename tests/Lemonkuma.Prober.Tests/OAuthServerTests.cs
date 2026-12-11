@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -118,25 +117,15 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         return (app, secret);
     }
 
-    private async Task<User> CreateUserAsync(string name)
-    {
-        using IServiceScope scope = factory.Services.CreateScope();
-        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        User user = new() { DisplayName = name };
-        context.Users.Add(user);
-        await context.SaveChangesAsync();
-        return user;
-    }
-
     /// <summary>Seeds one authorized user for the app, optionally already revoked.</summary>
     private async Task<User> SeedAuthorizationAsync(App app, bool revoked = false)
     {
+        User user = await factory.CreateUserAsync("seeded");
         using IServiceScope scope = factory.Services.CreateScope();
         ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        User user = new() { DisplayName = "seeded-" + Guid.NewGuid().ToString("N") };
         context.Authorizations.Add(new PersistenceAuthorization
         {
-            User = user,
+            UserId = user.Id,
             AppId = app.Id,
             RevokedAt = revoked ? DateTimeOffset.UtcNow : null,
         });
@@ -233,7 +222,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpClient client = factory.NewClient();
         (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
             Scope.ProfileRead, Scope.RecordsRead);
-        User user = await CreateUserAsync("alice");
+        User user = await factory.CreateUserAsync("alice");
         string verifier = NewVerifier();
 
         HttpResponseMessage consent = await AuthorizeAsync(client, user, app, verifier,
@@ -268,7 +257,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         (App app, _) = await CreateAppAsync(client, DeploymentKind.Public, ReviewState.Approved, Scope.ProfileRead);
-        User user = await CreateUserAsync("bob");
+        User user = await factory.CreateUserAsync("bob");
         AsUser(client, user);
 
         Dictionary<string, string> form = new()
@@ -301,7 +290,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpClient client = factory.NewClient();
         (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
             Scope.ProfileRead);
-        User user = await CreateUserAsync("carol");
+        User user = await factory.CreateUserAsync("carol");
 
         string code = CodeFrom(await AuthorizeAsync(client, user, app, NewVerifier(), [Scope.ProfileRead]));
         Dictionary<string, JsonElement> token = await TokenAsync(client, app.ClientId, secret, new()
@@ -322,7 +311,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpClient client = factory.NewClient();
         (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
             Scope.ProfileRead);
-        User user = await CreateUserAsync("dave");
+        User user = await factory.CreateUserAsync("dave");
         string verifier = NewVerifier();
         string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
 
@@ -357,7 +346,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpClient client = factory.NewClient();
         (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
             Scope.ProfileRead);
-        User user = await CreateUserAsync("erin");
+        User user = await factory.CreateUserAsync("erin");
         string verifier = NewVerifier();
         string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
         Dictionary<string, JsonElement> first = await TokenAsync(client, app.ClientId, secret, new()
@@ -392,7 +381,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpClient client = factory.NewClient();
         (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
             Scope.ProfileRead);
-        User user = await CreateUserAsync("frank");
+        User user = await factory.CreateUserAsync("frank");
 
         client.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(
             Encoding.UTF8.GetBytes($"{app.ClientId}:{secret}")));
@@ -501,7 +490,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
             ReviewState.Approved, Scope.ProfileRead);
         (App publicApp, _) = await CreateAppAsync(client, DeploymentKind.Public, ReviewState.Approved,
             Scope.ProfileRead);
-        User user = await CreateUserAsync("grace");
+        User user = await factory.CreateUserAsync("grace");
 
         Dictionary<string, JsonElement> publicAttempt = await TokenAsync(client, publicApp.ClientId, null, new()
         {
@@ -566,7 +555,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpClient client = factory.NewClient();
         (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Pending,
             Scope.RecordsRead, Scope.RecordsWrite);
-        User user = await CreateUserAsync("heidi");
+        User user = await factory.CreateUserAsync("heidi");
         string verifier = NewVerifier();
 
         string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier,
@@ -615,7 +604,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         HttpClient client = factory.NewClient();
         (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
             Scope.ProfileRead);
-        User user = await CreateUserAsync("ivan");
+        User user = await factory.CreateUserAsync("ivan");
         string verifier = NewVerifier();
         string code = CodeFrom(await AuthorizeAsync(client, user, app, verifier, [Scope.ProfileRead]));
         Dictionary<string, JsonElement> token = await TokenAsync(client, app.ClientId, secret, new()
@@ -651,7 +640,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         (App app, _) = await CreateAppAsync(client, DeploymentKind.Public, ReviewState.Approved, Scope.ProfileRead);
-        User user = await CreateUserAsync("judy");
+        User user = await factory.CreateUserAsync("judy");
         AsUser(client, user);
 
         string query = $"?response_type=code&client_id={app.ClientId}&redirect_uri=" +
@@ -679,13 +668,13 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
             await SeedAuthorizationAsync(app);
         }
 
-        User fiftieth = await CreateUserAsync("fiftieth");
+        User fiftieth = await factory.CreateUserAsync("fiftieth");
         HttpResponseMessage allowed = await AuthorizeAsync(client, fiftieth, app, NewVerifier(), [Scope.ProfileRead]);
         Assert.Equal(HttpStatusCode.Redirect, allowed.StatusCode);
         Assert.True(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(
             allowed.Headers.Location!.ToString()).Query).ContainsKey("code"));
 
-        User fiftyFirst = await CreateUserAsync("fifty-first");
+        User fiftyFirst = await factory.CreateUserAsync("fifty-first");
         HttpResponseMessage refused = await AuthorizeAsync(client, fiftyFirst, app, NewVerifier(), [Scope.ProfileRead]);
         Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
         Uri location = refused.Headers.Location!;
@@ -724,7 +713,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
             await context.SaveChangesAsync();
         }
 
-        User fiftySecond = await CreateUserAsync("fifty-second");
+        User fiftySecond = await factory.CreateUserAsync("fifty-second");
         HttpResponseMessage approvedApp = await AuthorizeAsync(client, fiftySecond, app, NewVerifier(),
             [Scope.ProfileRead]);
         Assert.True(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
@@ -793,7 +782,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
 
         (string firstCode, string firstUserCode) = await StartAsync();
 
-        User user = await CreateUserAsync("blocked");
+        User user = await factory.CreateUserAsync("blocked");
         AsUser(client, user);
         List<KeyValuePair<string, string>> approval =
         [
@@ -841,7 +830,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
     {
         (App app, string secret) = await CreateAppAsync(client, DeploymentKind.Confidential, ReviewState.Approved,
             Scope.ProfileRead);
-        User user = await CreateUserAsync("bound");
+        User user = await factory.CreateUserAsync("bound");
         string subjectRef = "ref:" + UserDirectory.RefFor(app.ClientId, externalId);
 
         client.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(

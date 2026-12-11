@@ -3,7 +3,7 @@ using CommonClassRankEnum = Lemonkuma.Prober.Common.ClassRank;
 using CommonGradeRankEnum = Lemonkuma.Prober.Common.GradeRank;
 using CommonPlayer = Lemonkuma.Prober.Common.User;
 using CommonProberTypeEnum = Lemonkuma.Prober.Common.ProberType;
-using CommonTitleColorEnum = Lemonkuma.Prober.Common.TitleColor;
+using TitleColor = Lemonkuma.Prober.Common.TitleColor;
 
 namespace Lemonkuma.Prober.DivingFish.Models;
 
@@ -37,7 +37,7 @@ public record PlayerData
             Prober = CommonProberTypeEnum.DivingFish,
             Name = player.Name,
             DXRating = player.DXRating,
-            TitleColor = CommonTitleColorEnum.Normal,
+            TitleColor = TitleColor.Normal,
             Title = "なかよしmai友～！",
             ClassRank = CommonClassRankEnum.B5,
             GradeRank = player.GradeRank,

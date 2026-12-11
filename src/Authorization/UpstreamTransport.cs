@@ -2,7 +2,7 @@ namespace Lemonkuma.Prober.Authorization;
 
 /// <summary>
 /// The transport bits an upstream client takes from its caller: a handler the tests substitute and
-/// an explicit timeout. <c>default</c> means production defaults all the way down.
+/// an explicit timeout. <c>default</c> overrides nothing; factories apply the production timeout.
 /// </summary>
 public readonly record struct UpstreamTransport(HttpMessageHandler? Handler = null, TimeSpan? Timeout = null)
 {

@@ -10,6 +10,13 @@ public sealed class UserDirectory(ProberDbContext context)
     public static string RefFor(string clientId, string externalId) =>
         TokenHasher.Hash($"{clientId}:{externalId}");
 
+    /// <summary>The subject key, accepting the bot contract's <c>subject_ref</c> spelling as a fallback.</summary>
+    public static string SubjectFrom(IFormCollection form)
+    {
+        string subject = form["subject"].ToString();
+        return string.IsNullOrEmpty(subject) ? form["subject_ref"].ToString() : subject;
+    }
+
     public async Task<PersistenceAuthorization?> ResolveAsync(App app, string subject,
         CancellationToken cancellationToken = default)
     {

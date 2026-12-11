@@ -26,7 +26,13 @@ public class LxnsCollectionProgressTests
         handler.Respond(json: json);
         LxnsDeveloperClient client = new("token", handler);
 
-        Collection progress = await client.GetCollectionProgressAsync<Collection>(123, type, id);
+        Collection progress = type switch
+        {
+            CollectionType.Plate => await client.GetNamePlateProgressAsync(123, id),
+            CollectionType.Icon => await client.GetIconProgressAsync(123, id),
+            CollectionType.Frame => await client.GetFrameProgressAsync(123, id),
+            _ => await client.GetTrophyProgressAsync(123, id),
+        };
 
         Assert.Equal(expectedPath, Assert.Single(handler.Requests).Path);
         Assert.False(string.IsNullOrEmpty(progress.Name));

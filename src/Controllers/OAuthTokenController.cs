@@ -149,12 +149,7 @@ public sealed class OAuthTokenController(
             // in. A subject revokes the app's whole authorization; absent means "already gone".
             if (string.IsNullOrEmpty(presented))
             {
-                string subject = form["subject"].ToString();
-                if (string.IsNullOrEmpty(subject))
-                {
-                    subject = form["subject_ref"].ToString();
-                }
-
+                string subject = UserDirectory.SubjectFrom(form);
                 if (!string.IsNullOrEmpty(subject))
                 {
                     PersistenceAuthorization? authorization = await users.ResolveAsync(app, subject, cancellationToken);

@@ -38,16 +38,6 @@ public sealed class SmallPersonalLimitFactory : OAuthFactory
 
 public sealed class PersonalTokenTests(ClosedAppsFactory factory) : IClassFixture<ClosedAppsFactory>
 {
-    private async Task<User> CreateUserAsync(HttpClient client)
-    {
-        using IServiceScope scope = factory.Services.CreateScope();
-        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        User user = new() { DisplayName = "personal-user" };
-        context.Users.Add(user);
-        await context.SaveChangesAsync();
-        return user;
-    }
-
     private static void AsUser(HttpClient client, User user)
     {
         client.DefaultRequestHeaders.Remove("X-Kuma-User");
@@ -71,7 +61,7 @@ public sealed class PersonalTokenTests(ClosedAppsFactory factory) : IClassFixtur
     {
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
-        User user = await CreateUserAsync(client);
+        User user = await factory.CreateUserAsync("personal-user");
         AsUser(client, user);
 
         HttpResponseMessage created = await client.PostAsync("/api/personal-token",
@@ -104,7 +94,7 @@ public sealed class PersonalTokenTests(ClosedAppsFactory factory) : IClassFixtur
     {
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
-        User user = await CreateUserAsync(client);
+        User user = await factory.CreateUserAsync("personal-user");
         AsUser(client, user);
 
         string old = await IssueAsync(client);
@@ -129,7 +119,7 @@ public sealed class PersonalTokenTests(ClosedAppsFactory factory) : IClassFixtur
     {
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
-        User user = await CreateUserAsync(client);
+        User user = await factory.CreateUserAsync("personal-user");
         AsUser(client, user);
         string token = await IssueAsync(client);
 
@@ -150,7 +140,7 @@ public sealed class PersonalTokenTests(ClosedAppsFactory factory) : IClassFixtur
     {
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
-        User user = await CreateUserAsync(client);
+        User user = await factory.CreateUserAsync("personal-user");
         AsUser(client, user);
         string token = await IssueAsync(client);
 

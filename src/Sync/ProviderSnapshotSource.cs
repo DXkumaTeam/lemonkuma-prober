@@ -104,9 +104,11 @@ public sealed class LxnsPersonalSnapshotSource(string personalKey, IRecordNormal
 public class ProviderSnapshotSourceFactory(ProviderAuthorizerResolver authorizers, SecretProtector protector,
     IOptions<ProvidersOptions> options)
 {
+    private readonly ProviderLinkIdentity identity = new(protector);
+
     public virtual IProviderSnapshotSource Create(ELink link)
     {
-        IdentityLink identity = ProviderLinkIdentity.From(link, protector);
+        IdentityLink identityLink = identity.From(link);
         IRecordNormalizer normalizer = new ConvertingRecordNormalizer();
         TimeSpan timeout = UpstreamRequestPolicy.Timeout(options.Value.RequestTimeoutSeconds);
         UpstreamTransport transport = new(Timeout: timeout);
@@ -120,9 +122,9 @@ public class ProviderSnapshotSourceFactory(ProviderAuthorizerResolver authorizer
         return link.Provider switch
         {
             ProberType.DivingFish => new DivingFishSnapshotSource(
-                new DivingFishDataSession(authorizers.Get(link.Provider), identity, transport), normalizer),
+                new DivingFishDataSession(authorizers.Get(link.Provider), identityLink, transport), normalizer),
             ProberType.Lxns => new LxnsSnapshotSource(
-                new LxnsDataSession(authorizers.Get(link.Provider), identity, transport), normalizer),
+                new LxnsDataSession(authorizers.Get(link.Provider), identityLink, transport), normalizer),
             _ => throw new ArgumentOutOfRangeException(nameof(link), link.Provider, "Unknown provider."),
         };
     }

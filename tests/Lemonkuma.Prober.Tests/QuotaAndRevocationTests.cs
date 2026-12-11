@@ -43,16 +43,6 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
         return app;
     }
 
-    private async Task<User> CreateUserAsync(string name)
-    {
-        using IServiceScope scope = factory.Services.CreateScope();
-        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
-        User user = new() { DisplayName = name };
-        context.Users.Add(user);
-        await context.SaveChangesAsync();
-        return user;
-    }
-
     private async Task<(string Access, string Refresh)> GetAccessTokenAsync(HttpClient client, App app, User user, Scope[] scopes)
     {
         string verifier = "v-" + Guid.NewGuid().ToString("N");
@@ -136,7 +126,7 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         App app = await CreateAppAsync(Scope.ProfileRead);
-        User user = await CreateUserAsync("quota-user");
+        User user = await factory.CreateUserAsync("quota-user");
         (string token, _) = await GetAccessTokenAsync(client, app, user, [Scope.ProfileRead]);
         AsBearer(client, token);
 
@@ -166,7 +156,7 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         App app = await CreateAppAsync(Scope.ProfileRead);
-        User user = await CreateUserAsync("app-quota-user");
+        User user = await factory.CreateUserAsync("app-quota-user");
         (string token, _) = await GetAccessTokenAsync(client, app, user, [Scope.ProfileRead]);
         AsBearer(client, token);
 
@@ -182,7 +172,7 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         App app = await CreateAppAsync(Scope.ProfileRead);
-        User user = await CreateUserAsync("exchange-user");
+        User user = await factory.CreateUserAsync("exchange-user");
         (string token, string presented) = await GetAccessTokenAsync(client, app, user, [Scope.ProfileRead]);
         AsBearer(client, token);
 
@@ -203,7 +193,7 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         App app = await CreateAppAsync(Scope.ProfileRead);
-        User user = await CreateUserAsync("revoke-user");
+        User user = await factory.CreateUserAsync("revoke-user");
         (string token, string presented) = await GetAccessTokenAsync(client, app, user, [Scope.ProfileRead]);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
@@ -221,7 +211,7 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         App app = await CreateAppAsync(Scope.ProfileRead);
-        User user = await CreateUserAsync("reclaim-user");
+        User user = await factory.CreateUserAsync("reclaim-user");
         (string token, _) = await GetAccessTokenAsync(client, app, user, [Scope.ProfileRead]);
         AsBearer(client, token);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/me")).StatusCode);
@@ -245,7 +235,7 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         App app = await CreateAppAsync(Scope.ProfileRead, Scope.RecordsRead);
-        User user = await CreateUserAsync("scope-user");
+        User user = await factory.CreateUserAsync("scope-user");
         (string token, _) = await GetAccessTokenAsync(client, app, user, [Scope.RecordsRead]);
         AsBearer(client, token);
 
@@ -262,7 +252,7 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
     {
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
-        User user = await CreateUserAsync("unbind-user");
+        User user = await factory.CreateUserAsync("unbind-user");
 
         using (IServiceScope scope = factory.Services.CreateScope())
         {
@@ -292,7 +282,7 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
         App app = await CreateAppAsync(Scope.ProfileRead);
-        User user = await CreateUserAsync("settings-user");
+        User user = await factory.CreateUserAsync("settings-user");
         (string _, string presented) = await GetAccessTokenAsync(client, app, user, [Scope.ProfileRead]);
 
         client.DefaultRequestHeaders.Remove("X-Kuma-User");

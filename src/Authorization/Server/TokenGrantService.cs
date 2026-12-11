@@ -171,13 +171,7 @@ public sealed class TokenGrantService(
                 "on-behalf-of is limited to confidential clients.");
         }
 
-        string subject = form["subject"].ToString();
-        if (string.IsNullOrEmpty(subject))
-        {
-            // The bot contract spells the key subject_ref; it carries the same value.
-            subject = form["subject_ref"].ToString();
-        }
-
+        string subject = UserDirectory.SubjectFrom(form);
         if (string.IsNullOrEmpty(subject))
         {
             throw OAuthException.InvalidRequest("subject is required.");

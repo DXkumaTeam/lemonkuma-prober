@@ -24,3 +24,7 @@ scope 如下，读权限登记后自动批准，写权限人工审核：`profile
 ## Addendum: device authorization accepts a subject ref (#24)
 
 `/oauth/device_authorization` also takes `subject_ref=ref:<64 lowercase hex>` when the caller already computed the app-scoped ref; the shape is validated (`invalid_request` 400 otherwise), the `ref:` kind is stripped, and only the bare hash is stored on the device code and later on the authorization, so the existing `on-behalf-of` `ref:` lookup resolves it unchanged. `external_id` remains the fallback when only the caller's internal user id is known.
+
+## Addendum: application console and review (#12)
+
+Self-service registration is a server-rendered `/console`: the logged-in user creates and edits their own applications (name ≤20 characters, description ≤100, optional homepage, deployment kind, at most ten http(s) redirect URIs) and picks scopes. Read-only scope sets are approved immediately; any app holding `records.write` or `sync.trigger` stays `Pending` until a name in `OAuth:AdminUsers` approves it in the same console. A confidential client's secret is shown once (stored hashed); rebuilding it makes the old secret answer `invalid_client`, and deleting the app cascades its authorizations away. Ownership is currently "holds an authorization row for the app", which matches the placeholder login but should become an explicit owner column once a real login lands.

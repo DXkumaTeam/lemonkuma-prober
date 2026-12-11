@@ -27,4 +27,7 @@ public sealed class OAuthOptions
 
     /// <summary>A self-hosted instance can turn off third-party registration and keep personal tokens.</summary>
     public bool ThirdPartyAppsEnabled { get; set; } = true;
+
+    /// <summary>Display names allowed to approve or reject pending applications in the console.</summary>
+    public string[] AdminUsers { get; set; } = [];
 }

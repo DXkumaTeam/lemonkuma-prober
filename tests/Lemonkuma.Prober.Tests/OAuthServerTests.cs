@@ -47,6 +47,7 @@ public class OAuthFactory : WebApplicationFactory<Program>
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["OAuth:Issuer"] = Issuer,
+                ["OAuth:AdminUsers:0"] = "console-admin",
                 ["ConnectionStrings:Postgres"] = "Host=unused",
             }));
 

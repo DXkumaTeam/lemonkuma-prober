@@ -67,3 +67,11 @@ _Avoid_: 与 bot 本地的 `allow_other` 开关混同；把掩码说成 404。
 **个人密钥导入（PersonalKey）**:
 迁移期能力：bot 用应用身份为已绑定 `ref:` 的用户提交存量 Lxns 个人密钥，验证后加密存成 `CredentialKind=PersonalKey` 的链接，请求时以 `X-User-Token` 发送；不会覆盖有效 OAuth 链接。
 _Avoid_: 当成长期的第二种授权方式；与 `lpt_` Personal Token 混用。
+
+**应用控制台（Console）**:
+登录用户管理自己应用的 HTML 面：登记、改 scope/回调、重建 secret（只显示一次）、删除并撤销授权。只读 scope 自动通过。
+_Avoid_: 当成玩家个人设置页。
+
+**审核（Review）**:
+含 `records.write` 或 `sync.trigger` 的应用停在 `Pending`，由 `OAuth:AdminUsers` 里的人在控制台通过或拒绝；审核通过前授权页拿不到写 scope。
+_Avoid_: 与玩家对应用的授权同意混为一谈。

@@ -28,7 +28,8 @@ dotnet run --project src --urls http://localhost:8080
 用户行需要手工建：
 
 ```sql
-INSERT INTO "Users" ("Id", "DisplayName") VALUES (gen_random_uuid(), 'admin');
+INSERT INTO "Users" ("Id", "DisplayName", "CreatedAt")
+VALUES (gen_random_uuid(), 'admin', now());
 ```
 
 以该用户发一枚 Personal Token，再调用数据面验证：
@@ -48,8 +49,8 @@ docker compose up --build
 - 首次启动在 `app` 里执行迁移（`Database__MigrateOnStart=true`）；不想让应用动库时可关掉，
   改成发布前 `dotnet ef database update --project src`。
 - 端口 8080；就绪探针是 `/health`。
-- `keys` 卷挂到 `/app/keys`（`DataProtection__KeysPath`）。**必须持久化**：库里的上游刷新令牌、
-  待处理绑定与 Personal Token 都以数据保护密钥加密，丢卷等于全部作废。
+- `keys` 卷挂到 `/app/keys`（`DataProtection__KeysPath`）。**必须持久化**：库里的上游刷新令牌与
+  待处理绑定都以数据保护密钥加密，丢卷等于全部作废。Personal Token 只存哈希，不受影响。
 
 ## 配置
 
@@ -67,7 +68,7 @@ docker compose up --build
 | `Providers:DivingFish:ClientId` / `ClientSecret` | 空 | DivingFish OAuth 客户端 |
 | `Providers:Lxns:ClientId` / `ClientSecret` / `RedirectUri` | 空 | Lxns OAuth 客户端 |
 | `Providers:RequestTimeoutSeconds` | `3` | 上游数据调用超时；5xx/超时重试一次，429 不重试 |
-| `RateLimit:PersonalTokenCallsPerMinute` | `120` | Personal Token 每分钟调用上限 |
+| `OAuth:PersonalTokenCallsPerMinute` | `120` | Personal Token 每分钟调用上限 |
 
 给第三方应用单独限流见 `OAuth:DataCallsPerUserPerDay`、`OAuth:ExchangesPerAppPerHour` 等 `OAuthOptions`
 配置项，默认值即 ADR-0006 的额度。
@@ -78,7 +79,8 @@ docker compose up --build
 OAuth__ThirdPartyAppsEnabled=false
 ```
 
-`/oauth/token` 的非 Personal Token 请求会被拒绝，`/console` 不再可用；已发出的 Personal Token 不受影响。
+`/oauth/token` 的非 Personal Token 请求、`/oauth/device_authorization` 与授权页会被拒绝，`/console` 返回
+403 提示；已发出的 Personal Token 不受影响。
 
 ## 测试
 

@@ -2,6 +2,7 @@ using Lemonkuma.Prober.Authorization.Server;
 using Lemonkuma.Prober.Common;
 using Lemonkuma.Prober.Persistence;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -18,9 +19,29 @@ public sealed class AppConsoleController(
     ProberDbContext context,
     ICurrentUser currentUser,
     IOptions<OAuthOptions> options,
-    TimeProvider time) : ControllerBase
+    TimeProvider time) : ControllerBase, IActionFilter
 {
-    private static readonly HashSet<string> AllScopes = [.. ScopeWire.All];
+    private static readonly HashSet<string> s_allScopes = [.. ScopeWire.All];
+
+    /// <summary>A personal-token-only instance has nothing for the console to manage.</summary>
+    public void OnActionExecuting(ActionExecutingContext context)
+    {
+        if (options.Value.ThirdPartyAppsEnabled)
+        {
+            return;
+        }
+
+        context.Result = new ContentResult
+        {
+            Content = ConsolePages.Message("第三方应用已关闭", "本实例只提供 Personal Token。"),
+            ContentType = "text/html; charset=utf-8",
+            StatusCode = 403,
+        };
+    }
+
+    public void OnActionExecuted(ActionExecutedContext context)
+    {
+    }
 
     [HttpGet("/console")]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
@@ -278,7 +299,7 @@ public sealed class AppConsoleController(
         List<Scope> scopes = [];
         foreach (string wire in requested)
         {
-            if (!AllScopes.Contains(wire) || !ScopeWire.TryParse(wire, out Scope scope))
+            if (!s_allScopes.Contains(wire) || !ScopeWire.TryParse(wire, out Scope scope))
             {
                 return new($"未知 scope：{wire}", name, description, homepage, kind, uris, []);
             }

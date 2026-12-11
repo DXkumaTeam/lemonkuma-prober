@@ -66,7 +66,10 @@ public sealed class OAuthDeviceController(
         }
         catch (OAuthException exception)
         {
-            // An unreviewed app that hit its user cap leaves the device code pending for a retry.
+            // The refusal is final for this code: polling answers access_denied, a retry needs a
+            // fresh device authorization (and a reviewed app or a freed slot).
+            row.State = DeviceCodeState.Denied;
+            await context.SaveChangesAsync(cancellationToken);
             return Html(OAuthPages.Message("授权失败", exception.Message), (int)exception.StatusCode);
         }
 

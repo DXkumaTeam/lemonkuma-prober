@@ -18,7 +18,7 @@ public class DfResourceClient : DfClient
         public List<Song>? Songs { get; set; }
     }
 
-    private static readonly ConditionalWeakTable<HttpMessageHandler, SongsSnapshot> Snapshots = new();
+    private static readonly ConditionalWeakTable<HttpMessageHandler, SongsSnapshot> s_snapshots = new();
 
     public DfResourceClient(UpstreamTransport transport = default)
         : base(transport.WithDefaultTimeout(UpstreamRequestPolicy.Timeout(3)))
@@ -34,7 +34,7 @@ public class DfResourceClient : DfClient
 
     private async Task<List<Song>> FetchSongsAsync(CancellationToken cancellationToken)
     {
-        SongsSnapshot snapshot = Snapshots.GetOrCreateValue(Handler);
+        SongsSnapshot snapshot = s_snapshots.GetOrCreateValue(Handler);
         await snapshot.Gate.WaitAsync(cancellationToken);
         try
         {

@@ -19,7 +19,10 @@ public record Collection
 
     /// <summary>
     /// Asset URL derived from the documented base (<c>https://assets2.lxns.net/maimai</c>); the
-    /// official site itself renders <c>{base}/{kind}/{id}.png</c>. Not every id has an asset.
+    /// official site's collection renderer calls <c>{base}/{kind}/{id}.png</c> for every kind. The
+    /// docs carry no path table and many ids have no asset (probed 2026-12-11: icon/plate/frame 1
+    /// are 200 while trophy/{1,2,3,10,100,1000,5000,10000,200000,300022} are 404), so callers must
+    /// tolerate a missing image.
     /// </summary>
     protected string AssetUrl(string kind) => $"https://assets2.lxns.net/maimai/{kind}/{Id}.png";
 }

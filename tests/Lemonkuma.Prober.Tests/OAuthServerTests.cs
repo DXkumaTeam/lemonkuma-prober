@@ -129,7 +129,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
     }
 
     /// <summary>Seeds one authorized user for the app, optionally already revoked.</summary>
-    private async Task SeedAuthorizationAsync(App app, bool revoked = false)
+    private async Task<User> SeedAuthorizationAsync(App app, bool revoked = false)
     {
         using IServiceScope scope = factory.Services.CreateScope();
         ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
@@ -141,6 +141,7 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
             RevokedAt = revoked ? DateTimeOffset.UtcNow : null,
         });
         await context.SaveChangesAsync();
+        return user;
     }
 
     private static void AsUser(HttpClient client, User user)
@@ -731,7 +732,41 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
     }
 
     [Fact]
-    public async Task DeviceApprovalShowsTheCapAndLeavesTheCodePending()
+    public async Task ReconsentOfARevokedRowRechecksTheCap()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (App app, _) = await CreateAppAsync(client, DeploymentKind.Public, ReviewState.Pending, Scope.ProfileRead);
+        for (int i = 0; i < 50; i++)
+        {
+            await SeedAuthorizationAsync(app);
+        }
+
+        User returning = await SeedAuthorizationAsync(app, revoked: true);
+
+        HttpResponseMessage refused = await AuthorizeAsync(client, returning, app, NewVerifier(),
+            [Scope.ProfileRead]);
+        Assert.Equal(OAuthError.AccessDenied, Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+            refused.Headers.Location!.Query)["error"].ToString());
+
+        // Freeing one live slot lets the revoked row come back.
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            PersistenceAuthorization live = await context.Authorizations
+                .FirstAsync(x => x.AppId == app.Id && x.RevokedAt == null);
+            live.RevokedAt = DateTimeOffset.UtcNow;
+            await context.SaveChangesAsync();
+        }
+
+        HttpResponseMessage allowed = await AuthorizeAsync(client, returning, app, NewVerifier(),
+            [Scope.ProfileRead]);
+        Assert.True(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+            allowed.Headers.Location!.Query).ContainsKey("code"));
+    }
+
+    [Fact]
+    public async Task DeviceApprovalShowsTheCapAndPollingSaysAccessDenied()
     {
         factory.ResetDatabase();
         HttpClient client = factory.NewClient();
@@ -742,21 +777,27 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
             await SeedAuthorizationAsync(app);
         }
 
-        HttpResponseMessage start = await client.PostAsync("/oauth/device_authorization", new FormUrlEncodedContent(
-            new Dictionary<string, string>
-            {
-                ["client_id"] = app.ClientId,
-                ["client_secret"] = secret,
-                ["scope"] = ScopeWire.ProfileRead,
-            }));
-        using JsonDocument started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
-        string userCode = started.RootElement.GetProperty("user_code").GetString()!;
+        async Task<(string DeviceCode, string UserCode)> StartAsync()
+        {
+            HttpResponseMessage start = await client.PostAsync("/oauth/device_authorization",
+                new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["client_id"] = app.ClientId,
+                    ["client_secret"] = secret,
+                    ["scope"] = ScopeWire.ProfileRead,
+                }));
+            using JsonDocument started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+            return (started.RootElement.GetProperty("device_code").GetString()!,
+                started.RootElement.GetProperty("user_code").GetString()!);
+        }
+
+        (string firstCode, string firstUserCode) = await StartAsync();
 
         User user = await CreateUserAsync("blocked");
         AsUser(client, user);
         List<KeyValuePair<string, string>> approval =
         [
-            new("user_code", userCode),
+            new("user_code", firstUserCode),
             new("decision", "approve"),
             new("granted", ScopeWire.ProfileRead),
         ];
@@ -765,7 +806,16 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
         Assert.Contains("授权失败", await refused.Content.ReadAsStringAsync());
 
-        // The code was not consumed: approving after review succeeds on the same user code.
+        client.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(
+            Encoding.UTF8.GetBytes($"{app.ClientId}:{secret}")));
+        Dictionary<string, JsonElement> denied = await TokenAsync(client, app.ClientId, secret, new()
+        {
+            ["grant_type"] = TokenGrantService.DeviceCodeGrant,
+            ["device_code"] = firstCode,
+        });
+        Assert.Equal(OAuthError.AccessDenied, denied["error"].GetString());
+
+        // A refused approval is final for its code; a retry starts a new one after review.
         using (IServiceScope scope = factory.Services.CreateScope())
         {
             ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
@@ -774,8 +824,16 @@ public sealed class OAuthServerTests(OAuthFactory factory) : IClassFixture<OAuth
             await context.SaveChangesAsync();
         }
 
-        HttpResponseMessage allowed = await client.PostAsync("/oauth/device", new FormUrlEncodedContent(approval));
+        (string secondCode, string secondUserCode) = await StartAsync();
+        HttpResponseMessage allowed = await client.PostAsync("/oauth/device", new FormUrlEncodedContent(
+            new Dictionary<string, string>
+            {
+                ["user_code"] = secondUserCode,
+                ["decision"] = "approve",
+                ["granted"] = ScopeWire.ProfileRead,
+            }));
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        Assert.False(string.IsNullOrEmpty(secondCode));
     }
 
     private async Task<(App App, string Secret, User User, string SubjectRef)> BindByDeviceAsync(HttpClient client,

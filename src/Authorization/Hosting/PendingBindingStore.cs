@@ -13,7 +13,7 @@ public sealed record PendingBinding(Guid UserId, ProberType Provider, BindingSta
 /// </summary>
 public sealed class PendingBindingStore(ProberDbContext context, SecretProtector protector, TimeProvider time)
 {
-    private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan s_lifetime = TimeSpan.FromMinutes(15);
 
     public async Task<string> PutAsync(Guid userId, ProberType provider, BindingStart binding,
         CancellationToken cancellationToken = default)
@@ -21,7 +21,7 @@ public sealed class PendingBindingStore(ProberDbContext context, SecretProtector
         await PruneAsync(cancellationToken);
         string key = binding.State ?? binding.DeviceCode
             ?? throw new ArgumentException("Binding has neither state nor device code.", nameof(binding));
-        PendingBinding pending = new(userId, provider, binding, time.GetUtcNow() + Lifetime);
+        PendingBinding pending = new(userId, provider, binding, time.GetUtcNow() + s_lifetime);
 
         PendingBindingRow? row = await context.PendingBindings.FindAsync([key], cancellationToken);
         if (row is null)

@@ -1,8 +1,8 @@
+using System.Net;
 using PersistenceAuthorization = Lemonkuma.Prober.Persistence.Authorization;
 using Lemonkuma.Prober.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using System.Net;
 
 namespace Lemonkuma.Prober.Authorization.Server;
 
@@ -25,6 +25,8 @@ public sealed class GrantStore(ProberDbContext context, TimeProvider time, IOpti
         }
         else if (authorization.RevokedAt is not null)
         {
+            // Re-consent is a new grant and must respect the same allowance.
+            await EnsureRoomForUnreviewedAsync(app, cancellationToken);
             authorization.RevokedAt = null;
             authorization.Version++;
         }

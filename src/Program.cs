@@ -46,12 +46,14 @@ if (builder.Configuration.GetValue("Database:MigrateOnStart", false))
 if (app.Environment.IsDevelopment())
 {
     app.UseDeveloperExceptionPage();
-    app.MapOpenApi();
 }
 else
 {
     app.UseHttpsRedirection();
 }
+
+// The schema is part of the self-documenting REST contract (ADR-0002); serve it outside dev too.
+app.MapOpenApi();
 
 app.UseCors();
 

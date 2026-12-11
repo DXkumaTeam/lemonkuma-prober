@@ -96,6 +96,65 @@ public sealed class RateLimitApiFactory : ApiFactory
     }
 }
 
+/// <summary>Personal-token-only instance in Production, to prove what stays reachable without third parties.</summary>
+public sealed class PersonalOnlyApiFactory : ApiFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseEnvironment("Production");
+        builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["OAuth:ThirdPartyAppsEnabled"] = "false",
+            }));
+    }
+}
+
+public sealed class PersonalOnlyApiTests(PersonalOnlyApiFactory factory)
+    : IClassFixture<PersonalOnlyApiFactory>
+{
+    [Fact]
+    public async Task ConsoleIsClosedButOpenApiAndPersonalTokensStay()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+
+        HttpResponseMessage console = await client.GetAsync("/console");
+        Assert.Equal(HttpStatusCode.Forbidden, console.StatusCode);
+        Assert.Contains("第三方应用已关闭", await console.Content.ReadAsStringAsync());
+        Assert.Contains("openapi", await client.GetStringAsync("/openapi/v1.json"));
+
+        // Personal tokens still issue and work.
+        User personal = await ((ApiFactory)factory).CreateUserAsync("personal-only");
+        string token = await ((ApiFactory)factory).IssueAsync(personal);
+        HttpClient asUser = factory.NewClient();
+        asUser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        Assert.Equal(HttpStatusCode.OK, (await asUser.GetAsync("/api/me")).StatusCode);
+
+        // A registered app still cannot use the token endpoint.
+        App app = new()
+        {
+            ClientId = "closed-" + Guid.NewGuid().ToString("N"),
+            DeploymentKind = DeploymentKind.Public,
+            ReviewState = ReviewState.Approved,
+            Name = "closed",
+        };
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            context.Apps.Add(app);
+            await context.SaveChangesAsync();
+        }
+
+        HttpResponseMessage tokenResponse = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(
+            new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["client_id"] = app.ClientId }));
+        using JsonDocument body = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, tokenResponse.StatusCode);
+        Assert.Equal("unauthorized_client", body.RootElement.GetProperty("error").GetString());
+    }
+}
+
 public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
     private async Task<(User User, App App, PersistenceAuthorization Authorization)> CreateAccessAsync(

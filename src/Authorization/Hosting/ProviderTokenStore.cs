@@ -23,7 +23,7 @@ public sealed class ProviderTokenStore(ProberDbContext context, SecretProtector 
 
         if (!Matches(link, previousRefreshToken))
         {
-            return RefreshTokenOf(link);
+            return ProviderLinkIdentity.RefreshTokenOf(link, protector);
         }
 
         Apply(link, refreshToken);
@@ -38,7 +38,7 @@ public sealed class ProviderTokenStore(ProberDbContext context, SecretProtector 
             await context.Entry(link).ReloadAsync(cancellationToken);
             if (!Matches(link, previousRefreshToken))
             {
-                return RefreshTokenOf(link);
+                return ProviderLinkIdentity.RefreshTokenOf(link, protector);
             }
 
             Apply(link, refreshToken);
@@ -55,8 +55,6 @@ public sealed class ProviderTokenStore(ProberDbContext context, SecretProtector 
 
     private bool Matches(ELink link, string? previousRefreshToken) =>
         previousRefreshToken is null ||
-        string.Equals(RefreshTokenOf(link), previousRefreshToken, StringComparison.Ordinal);
-
-    private string? RefreshTokenOf(ELink link) =>
-        link.ProtectedRefreshToken is { } stored ? protector.Unprotect(stored) : null;
+        string.Equals(ProviderLinkIdentity.RefreshTokenOf(link, protector), previousRefreshToken,
+            StringComparison.Ordinal);
 }

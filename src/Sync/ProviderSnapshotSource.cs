@@ -114,7 +114,7 @@ public class ProviderSnapshotSourceFactory(ProviderAuthorizerResolver authorizer
 {
     public virtual IProviderSnapshotSource Create(ELink link)
     {
-        IdentityLink identity = new(link.UserId.ToString(), link.Subject, RefreshTokenOf(link));
+        IdentityLink identity = ProviderLinkIdentity.From(link, protector);
         IRecordNormalizer normalizer = new ConvertingRecordNormalizer();
         TimeSpan timeout = UpstreamRequestPolicy.Timeout(options.Value.RequestTimeoutSeconds);
         if (link.Provider == ProberType.Lxns && link.CredentialKind == CredentialKind.PersonalKey)
@@ -133,9 +133,4 @@ public class ProviderSnapshotSourceFactory(ProviderAuthorizerResolver authorizer
             _ => throw new ArgumentOutOfRangeException(nameof(link), link.Provider, "Unknown provider."),
         };
     }
-
-    private string? RefreshTokenOf(ELink link) =>
-        link is { CredentialKind: CredentialKind.OAuth, ProtectedRefreshToken: { } protectedToken }
-            ? protector.Unprotect(protectedToken)
-            : null;
 }

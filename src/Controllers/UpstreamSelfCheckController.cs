@@ -11,12 +11,13 @@ namespace Lemonkuma.Prober.Controllers;
 
 /// <summary>Public DivingFish liveness/sample reads, behind a caller token, for incident triage.</summary>
 [ApiController]
-public sealed class UpstreamSelfCheckController(DfResourceClient client) : ControllerBase
+public sealed class UpstreamSelfCheckController(DfClientFactory clients) : ControllerBase
 {
     [HttpGet("/api/upstream/divingfish/self-check")]
     [RequireScope(Scope.ProfileRead)]
     public async Task<object> Check(CancellationToken cancellationToken)
     {
+        DfResourceClient client = clients.Resource();
         long started = Stopwatch.GetTimestamp();
         try
         {

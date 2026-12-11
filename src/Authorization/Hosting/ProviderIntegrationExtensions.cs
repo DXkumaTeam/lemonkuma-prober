@@ -28,8 +28,7 @@ public static class ProviderIntegrationExtensions
         services.AddSingleton<ProviderAuthorizerResolver>();
         services.AddScoped<ProviderLinkStore>();
         services.AddScoped<ProviderTokenStore>();
-        services.AddScoped<DfResourceClient>(sp =>
-            new(null, UpstreamRequestPolicy.Timeout(Options(sp).RequestTimeoutSeconds)));
+        services.AddScoped(sp => new DfClientFactory(sp.GetRequiredService<IOptions<ProvidersOptions>>()));
         services.AddScoped<ILxnsKeyProbe, LxnsKeyProbe>();
         services.AddScoped<LxnsImportService>();
         services.AddSingleton<SyncLocks>();

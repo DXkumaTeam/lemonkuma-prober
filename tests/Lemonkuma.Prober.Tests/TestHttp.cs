@@ -6,7 +6,7 @@ using System.Text;
 namespace Lemonkuma.Prober.Tests;
 
 internal sealed record RecordedRequest(HttpMethod Method, string Path, string Query, string? Body, string? MediaType,
-    string? Authorization, string? UserToken, string? IfNoneMatch);
+    string? Authorization, string? UserToken, string? ImportToken, string? IfNoneMatch);
 
 /// <summary>
 /// Answers requests from a queue of responders and records what was sent, so tests can assert on
@@ -63,6 +63,9 @@ internal sealed class RecordingHandler : HttpMessageHandler
             request.Headers.Authorization?.ToString(),
             request.Headers.TryGetValues("X-User-Token", out IEnumerable<string>? token)
                 ? token.Single()
+                : null,
+            request.Headers.TryGetValues("Import-Token", out IEnumerable<string>? importToken)
+                ? importToken.Single()
                 : null,
             request.Headers.IfNoneMatch.Count > 0 ? request.Headers.IfNoneMatch.ToString() : null));
         return await _responders.Dequeue()(request, cancellationToken);

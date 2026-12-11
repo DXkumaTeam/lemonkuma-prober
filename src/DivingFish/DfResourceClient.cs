@@ -3,6 +3,7 @@ using Lemonkuma.Prober.DivingFish.Models;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Lemonkuma.Prober.DivingFish;
@@ -72,6 +73,18 @@ public class DfResourceClient : DfClient
     /// <summary>Public liveness probe; answers <c>{"message":"ok"}</c>.</summary>
     public async Task<string> GetAliveCheckAsync(CancellationToken cancellationToken = default) =>
         (await GetAsync<AliveCheck>("/api/maimaidxprober/alive_check", cancellationToken)).Message;
+
+    /// <summary>Today's messages (UTC+8), a bare array; field shape is passed through unchanged.</summary>
+    public async Task<List<JsonElement>> GetMessagesAsync(CancellationToken cancellationToken = default) =>
+        await GetAsync<List<JsonElement>>("/api/maimaidxprober/message", cancellationToken);
+
+    /// <summary>Static advertisements loaded once per upstream process; shape passed through.</summary>
+    public async Task<JsonElement> GetAdvertisementsAsync(CancellationToken cancellationToken = default) =>
+        await GetAsync<JsonElement>("/api/maimaidxprober/advertisements", cancellationToken);
+
+    /// <summary>Public hit counter; every call increments and persists it.</summary>
+    public async Task<int> CountViewAsync(CancellationToken cancellationToken = default) =>
+        await GetAsync<int>("/api/maimaidxprober/count_view", cancellationToken);
 
     /// <summary>Public fixed test player (id 636, username "DivingFish"); useful as a self-check.</summary>
     public async Task<PlayerData> GetTestDataAsync(CancellationToken cancellationToken = default) =>

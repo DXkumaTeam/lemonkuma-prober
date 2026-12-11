@@ -1,9 +1,11 @@
+using Lemonkuma.Prober.Authorization.Hosting;
 using Lemonkuma.Prober.Authorization.Server;
 using Lemonkuma.Prober.DivingFish;
 using Lemonkuma.Prober.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -21,8 +23,9 @@ public sealed class SelfCheckFactory : ApiFactory
         base.ConfigureWebHost(builder);
         builder.ConfigureServices(services =>
         {
-            services.RemoveAll<DfResourceClient>();
-            services.AddSingleton(new DfResourceClient(Handler, TimeSpan.FromSeconds(2)));
+            services.RemoveAll<DfClientFactory>();
+            services.AddSingleton(sp => new DfClientFactory(
+                sp.GetRequiredService<IOptions<ProvidersOptions>>(), Handler));
         });
     }
 }
@@ -103,5 +106,67 @@ public sealed class UpstreamSelfCheckTests(SelfCheckFactory factory) : IClassFix
         HttpResponseMessage response = await client.GetAsync("/api/upstream/divingfish/self-check");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task MessagesAndAdvertisementsPassThrough()
+    {
+        factory.ResetDatabase();
+        factory.Handler.Reset();
+        factory.Handler.Respond(json: """[{"id":1,"message":"hi"}]""");
+        factory.Handler.Respond(json: """{"items":[{"text":"ad"}]}""");
+        HttpClient client = factory.NewClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
+
+        HttpResponseMessage messages = await client.GetAsync("/api/upstream/divingfish/messages");
+        using JsonDocument messageBody = JsonDocument.Parse(await messages.Content.ReadAsStringAsync());
+        HttpResponseMessage ads = await client.GetAsync("/api/upstream/divingfish/advertisements");
+        using JsonDocument adBody = JsonDocument.Parse(await ads.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, messages.StatusCode);
+        Assert.Equal(1, messageBody.RootElement[0].GetProperty("id").GetInt32());
+        Assert.Equal(HttpStatusCode.OK, ads.StatusCode);
+        Assert.Equal("ad", adBody.RootElement.GetProperty("items")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task TokenCheckEchoesAvailabilityAndUsesTheImportHeader()
+    {
+        factory.ResetDatabase();
+        factory.Handler.Reset();
+        factory.Handler.Respond(json: "true");
+        factory.Handler.Respond(HttpStatusCode.BadRequest, """{"status":"error"}""");
+        HttpClient client = factory.NewClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
+
+        HttpResponseMessage available =
+            await client.GetAsync("/api/upstream/divingfish/token-available?token=imp-1");
+        using JsonDocument availableBody = JsonDocument.Parse(await available.Content.ReadAsStringAsync());
+        HttpResponseMessage missing =
+            await client.GetAsync("/api/upstream/divingfish/token-available?token=bad");
+        using JsonDocument missingBody = JsonDocument.Parse(await missing.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, available.StatusCode);
+        Assert.True(availableBody.RootElement.GetProperty("available").GetBoolean());
+        Assert.Equal("imp-1", factory.Handler.Requests[0].ImportToken);
+        Assert.Equal(HttpStatusCode.OK, missing.StatusCode);
+        Assert.False(missingBody.RootElement.GetProperty("available").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TokenCheckRequiresTheQueryValue()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", await PersonalTokenAsync());
+
+        HttpResponseMessage response = await client.GetAsync("/api/upstream/divingfish/token-available");
+        using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("INVALID_ARGUMENT", body.RootElement.GetProperty("code").GetString());
     }
 }

@@ -1,4 +1,5 @@
 using Fractions;
+using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Prober.DivingFish.Models;
 using System.Net;
 using System.Net.Http.Headers;
@@ -20,12 +21,15 @@ public class DfResourceClient : DfClient
     private static readonly ConditionalWeakTable<HttpMessageHandler, SongsSnapshot> Snapshots = new();
 
     public DfResourceClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
-        : base(handler, timeout)
+        : base(handler, timeout ?? UpstreamRequestPolicy.Timeout(3))
     {
     }
 
     /// <summary>The full catalog, conditional on the last ETag; a 304 returns the cached list.</summary>
-    public async Task<List<Song>> GetSongsAsync(CancellationToken cancellationToken = default)
+    public Task<List<Song>> GetSongsAsync(CancellationToken cancellationToken = default) =>
+        UpstreamRequestPolicy.ExecuteAsync(() => FetchSongsAsync(cancellationToken), cancellationToken);
+
+    private async Task<List<Song>> FetchSongsAsync(CancellationToken cancellationToken)
     {
         SongsSnapshot snapshot = Snapshots.GetOrCreateValue(Handler);
         await snapshot.Gate.WaitAsync(cancellationToken);
@@ -99,8 +103,9 @@ public class DfResourceClient : DfClient
     public async Task<List<SimplePlayer>> GetRatingRankingAsync(CancellationToken cancellationToken = default) =>
         await GetAsync<List<SimplePlayer>>("/api/maimaidxprober/rating_ranking", cancellationToken);
 
-    public async Task<Status> GetChartStstusAsync(CancellationToken cancellationToken = default) =>
-        await GetAsync<Status>("/api/maimaidxprober/chart_stats", cancellationToken);
+    public Task<Status> GetChartStstusAsync(CancellationToken cancellationToken = default) =>
+        UpstreamRequestPolicy.ExecuteAsync(
+            () => GetAsync<Status>("/api/maimaidxprober/chart_stats", cancellationToken), cancellationToken);
 
     private record AliveCheck
     {

@@ -159,6 +159,9 @@ public class ProviderLink
     public string? ProtectedRefreshToken { get; set; }
     public DateTimeOffset? RefreshExpiresAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>Optimistic-concurrency counter; rotated-token writes compare-and-swap on it.</summary>
+    public long Version { get; set; }
 }
 
 /// <summary>At most one active row per user, enforced by a filtered unique index; rotation revokes the old row first.</summary>

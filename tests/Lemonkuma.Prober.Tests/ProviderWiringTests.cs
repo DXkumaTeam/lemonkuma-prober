@@ -306,11 +306,32 @@ public sealed class ProviderWiringTests(ProviderWiredFactory factory) : IClassFi
         using IServiceScope scope = factory.Services.CreateScope();
         ProviderTokenStore store = scope.ServiceProvider.GetRequiredService<ProviderTokenStore>();
 
-        await store.SaveRefreshedAsync(user.Id, ProberType.Lxns, "older", "stale");
+        Assert.Equal("newer", await store.SaveRefreshedAsync(user.Id, ProberType.Lxns, "older", "stale"));
         Assert.Equal("newer", await StoredRefreshAsync(user.Id));
 
-        await store.SaveRefreshedAsync(user.Id, ProberType.Lxns, "newer", "newest");
+        Assert.Equal("newest", await store.SaveRefreshedAsync(user.Id, ProberType.Lxns, "newer", "newest"));
         Assert.Equal("newest", await StoredRefreshAsync(user.Id));
+    }
+
+    [Fact]
+    public async Task RacingWritersKeepTheFirstWinner()
+    {
+        factory.ResetDatabase();
+        factory.Handler.Subject = "lxns-user-race";
+        User user = await SeedOAuthLinkAsync("older");
+
+        using IServiceScope first = factory.Services.CreateScope();
+        using IServiceScope second = factory.Services.CreateScope();
+        ProviderTokenStore firstStore = first.ServiceProvider.GetRequiredService<ProviderTokenStore>();
+        ProviderTokenStore secondStore = second.ServiceProvider.GetRequiredService<ProviderTokenStore>();
+
+        // Hydrate the second context before the first write so both carry the same version.
+        await second.ServiceProvider.GetRequiredService<ProberDbContext>().ProviderLinks
+            .SingleAsync(x => x.UserId == user.Id);
+
+        Assert.Equal("a", await firstStore.SaveRefreshedAsync(user.Id, ProberType.Lxns, "older", "a"));
+        Assert.Equal("a", await secondStore.SaveRefreshedAsync(user.Id, ProberType.Lxns, "older", "b"));
+        Assert.Equal("a", await StoredRefreshAsync(user.Id));
     }
 
     [Fact]

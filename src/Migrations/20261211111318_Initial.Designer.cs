@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Lemonkuma.Prober.Migrations
 {
     [DbContext(typeof(ProberDbContext))]
-    [Migration("20261211062947_Initial")]
+    [Migration("20261211111318_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
@@ -551,6 +551,10 @@ namespace Lemonkuma.Prober.Migrations
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
 
                     b.HasKey("Id");
 

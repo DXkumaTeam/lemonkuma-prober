@@ -259,7 +259,8 @@ namespace Lemonkuma.Prober.Migrations
                     State = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
                     ProtectedRefreshToken = table.Column<string>(type: "character varying(1024)", maxLength: 1024, nullable: true),
                     RefreshExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                    CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    Version = table.Column<long>(type: "bigint", nullable: false)
                 },
                 constraints: table =>
                 {

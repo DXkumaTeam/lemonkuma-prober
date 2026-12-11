@@ -1,3 +1,4 @@
+using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Prober.Lxns.Models;
 using System.Text.Json.Serialization;
 
@@ -6,7 +7,7 @@ namespace Lemonkuma.Prober.Lxns;
 public class LxnsResourceClient : LxnsClient
 {
     public LxnsResourceClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
-        : base(handler, timeout)
+        : base(handler, timeout ?? UpstreamRequestPolicy.Timeout(3))
     {
     }
 
@@ -28,9 +29,11 @@ public class LxnsResourceClient : LxnsClient
         return response;
     }
 
-    public async Task<SongData> GetSongsAsync(int? version = null, bool? includeNotes = null,
+    public Task<SongData> GetSongsAsync(int? version = null, bool? includeNotes = null,
         CancellationToken cancellationToken = default) =>
-        await GetListAsync<SongData>("song", "notes", version, includeNotes, cancellationToken);
+        UpstreamRequestPolicy.ExecuteAsync(
+            () => GetListAsync<SongData>("song", "notes", version, includeNotes, cancellationToken),
+            cancellationToken);
 
     public async Task<Song> GetSongAsync(int id, int? version = null, CancellationToken cancellationToken = default)
     {

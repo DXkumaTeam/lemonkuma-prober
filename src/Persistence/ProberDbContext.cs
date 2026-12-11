@@ -92,6 +92,7 @@ public class ProberDbContext(DbContextOptions<ProberDbContext> options, SecretPr
             link.Property(x => x.State).HasConversion<string>().HasMaxLength(16);
             link.Property(x => x.CredentialKind).HasConversion<string>().HasMaxLength(16);
             link.Property(x => x.Subject).HasMaxLength(128);
+            link.Property(x => x.Version).IsConcurrencyToken();
             link.HasIndex(x => new { x.UserId, x.Provider }).IsUnique();
             link.HasIndex(x => new { x.Provider, x.Subject }).IsUnique();
 

@@ -127,7 +127,11 @@ public sealed class LxnsAuthorizer : IProviderAuthorizer
                 if (response.RefreshToken is { } rotated)
                 {
                     // Not tied to the request token: the old value is already spent upstream.
-                    await PersistAsync(link, refreshToken, rotated);
+                    if (await PersistAsync(link, refreshToken, rotated) is { } winner)
+                    {
+                        // A racing writer may have stored something newer than ours.
+                        _refreshTokens[link.Subject] = winner;
+                    }
                 }
 
                 return token;
@@ -263,17 +267,17 @@ public sealed class LxnsAuthorizer : IProviderAuthorizer
     }
 
     /// <summary>Best-effort durable write; a failed save must not fail the pull that refreshed.</summary>
-    private async Task PersistAsync(ProviderLink link, string previousRefreshToken, string refreshToken)
+    private async Task<string?> PersistAsync(ProviderLink link, string previousRefreshToken, string refreshToken)
     {
         if (_scopes is null || !Guid.TryParse(link.UserId, out Guid userId))
         {
-            return;
+            return refreshToken;
         }
 
         try
         {
             await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<ProviderTokenStore>()
+            return await scope.ServiceProvider.GetRequiredService<ProviderTokenStore>()
                 .SaveRefreshedAsync(userId, Provider, previousRefreshToken, refreshToken,
                     CancellationToken.None);
         }
@@ -281,6 +285,7 @@ public sealed class LxnsAuthorizer : IProviderAuthorizer
         {
             _logger?.LogWarning(exception, "Could not store the rotated Lxns refresh token for {Subject}.",
                 link.Subject);
+            return refreshToken;
         }
     }
 }

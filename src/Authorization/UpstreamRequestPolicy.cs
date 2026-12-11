@@ -17,4 +17,20 @@ public static class UpstreamRequestPolicy
     /// <summary>Caller cancellation is not retried; every transient failure is.</summary>
     public static bool ShouldRetry(Exception exception, CancellationToken cancellationToken) =>
         !cancellationToken.IsCancellationRequested && IsTransient(exception);
+
+    /// <summary>Runs an upstream call, retrying once on a transient failure.</summary>
+    public static async Task<T> ExecuteAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await action();
+            }
+            catch (Exception exception) when (attempt == 0 && ShouldRetry(exception, cancellationToken))
+            {
+                // The single retry; a second failure propagates as-is.
+            }
+        }
+    }
 }

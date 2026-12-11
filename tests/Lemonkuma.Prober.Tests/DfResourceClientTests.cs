@@ -48,6 +48,20 @@ public class DfResourceClientTests
     }
 
     [Fact]
+    public async Task ATransientCatalogFailureIsRetriedOnce()
+    {
+        RecordingHandler handler = new();
+        handler.Respond(HttpStatusCode.InternalServerError, """{"status":"error"}""");
+        handler.Respond(json: SongsJson);
+        DfResourceClient client = new(handler);
+
+        List<Song> songs = await client.GetSongsAsync();
+
+        Assert.Single(songs);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task CountViewReadsTheViewsField()
     {
         RecordingHandler handler = new();

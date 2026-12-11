@@ -14,9 +14,9 @@
 | on-behalf-of：ref 换 5 分钟票、`consent_required` | 已对齐 | `OnBehalfOfAsync`；未知主体统一 `consent_required` |
 | on-behalf-of 的 `scope not granted` | 观察 | 返回 `invalid_scope` 而非 `consent_required`；bot 可映射为未绑 |
 | 解绑：撤销授权并清 subject | 已对齐 | `/oauth/authorizations/revoke`、`DELETE /oauth/bind/{provider}`，授权版本号递增 |
-| `POST /links/lxns/import`、401→NeedsReexchange、不覆盖 OAuth | 已对齐 | db6f7ee；契约第 6 行文字仍称「被持久化阻塞」，需改 |
+| `POST /links/lxns/import`、401→NeedsReexchange、不覆盖 OAuth | 已对齐 | db6f7ee；契约已同步响应字段与 400 语义 |
 | `GET /players/me`、`profile`、`bests` | 已对齐 | #21，含掩码与 10 分钟刷新 |
-| `records` 分页、`records/all` | 已对齐 | #22，1 基 50 条、all 上限 10000、空数组 |
+| `records` 分页、`records/all` | 已对齐 | #22，1 基 50 条、all 上限 10000、空数组；契约已同步 |
 | `records/{song_id}?song_type`、409 `AMBIGUOUS_SONG` | 已对齐 | #23，契约已同步 |
 | `Common` DTO 与 `mayMasked` | 已对齐（观察） | 跨用户 `mayMasked=true`；`MASKED` 绑定 `NeedsPermission`，暂无用户自助隐私开关 |
 | 错误信封与九个 code、`request_id` | 已对齐 | 信封/状态码均实现；Bearer 直写的 401/403/429 也记请求日志、request_id 与响应体一致，见 #26 |
@@ -34,4 +34,4 @@
 
 ## 待办
 
-- 契约文档：删掉 import「被持久化阻塞」的过期表述，补「records/all 上限 10000」。
+- 暂无（契约文档已同步，dxkuma-bot 819d5b1f）。

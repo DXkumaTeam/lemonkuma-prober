@@ -1,0 +1,357 @@
+using Lemonkuma.Prober.Api;
+using Lemonkuma.Prober.Authorization;
+using Lemonkuma.Prober.Authorization.Server;
+using Lemonkuma.Prober.Common;
+using Lemonkuma.Prober.Persistence;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using Xunit;
+using ELink = Lemonkuma.Prober.Persistence.ProviderLink;
+using EState = Lemonkuma.Prober.Persistence.ProviderLinkState;
+using PersistenceAuthorization = Lemonkuma.Prober.Persistence.Authorization;
+using User = Lemonkuma.Prober.Persistence.User;
+
+namespace Lemonkuma.Prober.Tests;
+
+/// <summary>Test-only surface that exercises every envelope code and the subject resolver.</summary>
+[ApiController]
+public sealed class ApiProbeController(SubjectResolver subjects) : ControllerBase
+{
+    [HttpGet("/api/probe/secure")]
+    [RequireScope(Scope.ProfileRead)]
+    public object Secure() => new { ok = true };
+
+    [HttpGet("/api/probe/records-secure")]
+    [RequireScope(Scope.RecordsRead)]
+    public object RecordsSecure() => new { ok = true };
+
+    [HttpGet("/api/probe/thrown/{kind}")]
+    public object Thrown(string kind) => throw kind switch
+    {
+        "masked" => ApiErrors.Masked(),
+        "not-found" => ApiErrors.NotFound(),
+        "consent" => ApiErrors.ConsentRequired(),
+        "upstream" => ApiErrors.UpstreamError(),
+        "rate" => ApiErrors.RateLimited(),
+        _ => ApiErrors.Forbidden(),
+    };
+
+    [HttpGet("/api/probe/subject/{subjectRef}")]
+    [RequireScope(Scope.ProfileRead)]
+    public async Task<object> Subject(string subjectRef, CancellationToken cancellationToken)
+    {
+        AccessTokenInfo caller = BearerAuthService.Require(HttpContext);
+        ResolvedSubject resolved = await subjects.ResolveAsync(caller, subjectRef, cancellationToken);
+        return new
+        {
+            user_id = resolved.UserId,
+            is_self = resolved.IsSelf,
+            may_masked = resolved.MayMasked,
+            is_masked = resolved.IsMasked,
+        };
+    }
+
+    [HttpGet("/api/probe/visibility/{subjectRef}")]
+    [RequireScope(Scope.ProfileRead)]
+    public async Task<object> Visibility(string subjectRef, CancellationToken cancellationToken)
+    {
+        AccessTokenInfo caller = BearerAuthService.Require(HttpContext);
+        ResolvedSubject resolved = await subjects.ResolveAsync(caller, subjectRef, cancellationToken);
+        Masking.EnsureVisible(resolved);
+        return new { visible = true };
+    }
+}
+
+public sealed class ApiFactory : OAuthFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureServices(services =>
+            services.AddControllers().AddApplicationPart(typeof(ApiProbeController).Assembly));
+    }
+}
+
+public sealed class ApiErrorsTests(ApiFactory factory) : IClassFixture<ApiFactory>
+{
+    private async Task<(User User, App App, PersistenceAuthorization Authorization)> CreateAccessAsync(
+        App app, string? subjectRef = null, params Scope[] scopes)
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        User user = new() { DisplayName = "api-" + Guid.NewGuid().ToString("N") };
+        PersistenceAuthorization authorization = new()
+        {
+            User = user,
+            AppId = app.Id,
+            SubjectRef = subjectRef,
+        };
+        foreach (Scope grant in scopes.Length == 0 ? [Scope.ProfileRead] : scopes)
+        {
+            authorization.Scopes.Add(new AuthorizationScope { Scope = grant });
+        }
+
+        context.Users.Add(user);
+        context.Authorizations.Add(authorization);
+        await context.SaveChangesAsync();
+        return (user, app, authorization);
+    }
+
+    private async Task<App> CreateAppAsync()
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        App app = new()
+        {
+            ClientId = "api-" + Guid.NewGuid().ToString("N"),
+            DeploymentKind = DeploymentKind.Confidential,
+            ReviewState = ReviewState.Approved,
+            Name = "probe",
+        };
+        context.Apps.Add(app);
+        await context.SaveChangesAsync();
+        return app;
+    }
+
+    private async Task<string> TokenAsync(User user, App app, PersistenceAuthorization authorization,
+        Scope[]? scopes = null)
+    {
+        using IServiceScope scope = factory.Services.CreateScope();
+        AccessTokenService tokens = scope.ServiceProvider.GetRequiredService<AccessTokenService>();
+        return await tokens.IssueAsync(user, app, authorization, scopes ?? [Scope.ProfileRead],
+            TimeSpan.FromMinutes(5), OAuthFactory.Issuer);
+    }
+
+    private async Task<string> PersonalTokenAsync(User user)
+    {
+        HttpClient client = factory.NewClient();
+        client.DefaultRequestHeaders.Add("X-Kuma-User", user.Id.ToString());
+        HttpResponseMessage response = await client.PostAsync("/api/personal-token",
+            new FormUrlEncodedContent([]));
+        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.GetProperty("token").GetString()!;
+    }
+
+    private static HttpClient Bearer(HttpClient client, string token)
+    {
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    private static async Task<(HttpStatusCode Status, JsonElement Body, HttpResponseMessage Response)>
+        GetAsync(HttpClient client, string path, string? requestId = null)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Get, path);
+        if (requestId is not null)
+        {
+            request.Headers.Add("X-Request-Id", requestId);
+        }
+
+        HttpResponseMessage response = await client.SendAsync(request);
+        string body = await response.Content.ReadAsStringAsync();
+        using JsonDocument document = JsonDocument.Parse(body);
+        return (response.StatusCode, document.RootElement.Clone(), response);
+    }
+
+    private static void AssertEnvelope(JsonElement body, HttpStatusCode status, string code,
+        string expectedRequestId)
+    {
+        Assert.Equal(code, body.GetProperty("code").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("message").GetString()));
+        Assert.Equal(expectedRequestId, body.GetProperty("request_id").GetString());
+    }
+
+    [Fact]
+    public async Task MissingTokenUsesTheEnvelopeWithARequestId()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+
+        (HttpStatusCode status, JsonElement body, HttpResponseMessage response) =
+            await GetAsync(client, "/api/probe/secure");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, status);
+        Assert.True(body.TryGetProperty("request_id", out JsonElement requestIdElement),
+            body.GetRawText() + " / headers: " + string.Join(",", response.Headers.Select(h => h.Key)));
+        string requestId = requestIdElement.GetString()!;
+        Assert.False(string.IsNullOrWhiteSpace(requestId));
+        Assert.Equal(requestId, response.Headers.GetValues("X-Request-Id").Single());
+        AssertEnvelope(body, status, "UNAUTHENTICATED", requestId);
+        Assert.Contains("Bearer", response.Headers.WwwAuthenticate.ToString());
+    }
+
+    [Fact]
+    public async Task EveryErrorCodeHasTheSameShape()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (User user, _, _) = await CreateAccessAsync(await CreateAppAsync());
+        Bearer(client, await PersonalTokenAsync(user));
+
+        (string Path, HttpStatusCode Status, string Code)[] cases =
+        [
+            ("masked", HttpStatusCode.Forbidden, "MASKED"),
+            ("not-found", HttpStatusCode.NotFound, "NOT_FOUND"),
+            ("consent", HttpStatusCode.Conflict, "CONSENT_REQUIRED"),
+            ("upstream", HttpStatusCode.BadGateway, "UPSTREAM_ERROR"),
+            ("rate", (HttpStatusCode)429, "RATE_LIMITED"),
+        ];
+
+        foreach ((string path, HttpStatusCode status, string code) in cases)
+        {
+            (HttpStatusCode actual, JsonElement body, _) = await GetAsync(client, $"/api/probe/thrown/{path}");
+            Assert.Equal(status, actual);
+            AssertEnvelope(body, status, code, body.GetProperty("request_id").GetString()!);
+        }
+    }
+
+    [Fact]
+    public async Task IncomingRequestIdIsKept()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+        (User user, _, _) = await CreateAccessAsync(await CreateAppAsync());
+        Bearer(client, await PersonalTokenAsync(user));
+
+        (HttpStatusCode status, JsonElement body, HttpResponseMessage response) =
+            await GetAsync(client, "/api/probe/thrown/not-found", requestId: "trace-from-bot");
+
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        AssertEnvelope(body, status, "NOT_FOUND", "trace-from-bot");
+        Assert.Equal("trace-from-bot", response.Headers.GetValues("X-Request-Id").Single());
+    }
+
+    [Fact]
+    public async Task MissingScopeIsForbidden()
+    {
+        factory.ResetDatabase();
+        App app = await CreateAppAsync();
+        (User user, _, PersistenceAuthorization authorization) =
+            await CreateAccessAsync(app, scopes: Scope.ProfileRead);
+        HttpClient client = Bearer(factory.NewClient(), await TokenAsync(user, app, authorization));
+
+        (HttpStatusCode status, JsonElement body, _) = await GetAsync(client, "/api/probe/records-secure");
+
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        AssertEnvelope(body, status, "FORBIDDEN", body.GetProperty("request_id").GetString()!);
+    }
+
+    [Fact]
+    public async Task OtherUserRefResolvesAsMaskableButVisible()
+    {
+        factory.ResetDatabase();
+        App app = await CreateAppAsync();
+        (User caller, _, PersistenceAuthorization callerAuth) = await CreateAccessAsync(app, "ref:caller");
+        (User owner, _, _) = await CreateAccessAsync(app, "ref:owner");
+        HttpClient client = Bearer(factory.NewClient(), await TokenAsync(caller, app, callerAuth));
+
+        (HttpStatusCode status, JsonElement body, _) = await GetAsync(client, "/api/probe/subject/ref:owner");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(owner.Id, body.GetProperty("user_id").GetGuid());
+        Assert.False(body.GetProperty("is_self").GetBoolean());
+        Assert.True(body.GetProperty("may_masked").GetBoolean());
+        Assert.False(body.GetProperty("is_masked").GetBoolean());
+    }
+
+    [Fact]
+    public async Task SelfRefIsNeverMaskable()
+    {
+        factory.ResetDatabase();
+        App app = await CreateAppAsync();
+        (User user, _, PersistenceAuthorization authorization) = await CreateAccessAsync(app, "ref:self");
+        HttpClient client = Bearer(factory.NewClient(), await TokenAsync(user, app, authorization));
+
+        (HttpStatusCode status, JsonElement body, _) = await GetAsync(client, "/api/probe/subject/ref:self");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True(body.GetProperty("is_self").GetBoolean());
+        Assert.False(body.GetProperty("may_masked").GetBoolean());
+        Assert.False(body.GetProperty("is_masked").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ForeignAppAndRevokedRefsAreNotFound()
+    {
+        factory.ResetDatabase();
+        App callerApp = await CreateAppAsync();
+        App foreignApp = await CreateAppAsync();
+        (User caller, _, PersistenceAuthorization callerAuth) = await CreateAccessAsync(callerApp, "ref:caller");
+        await CreateAccessAsync(foreignApp, "ref:foreign");
+        (User revokedOwner, _, PersistenceAuthorization revoked) =
+            await CreateAccessAsync(callerApp, "ref:revoked");
+        revoked.RevokedAt = DateTimeOffset.UtcNow;
+
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            context.Authorizations.Update(revoked);
+            await context.SaveChangesAsync();
+        }
+
+        HttpClient client = Bearer(factory.NewClient(), await TokenAsync(caller, callerApp, callerAuth));
+
+        (HttpStatusCode foreignStatus, JsonElement foreignBody, _) =
+            await GetAsync(client, "/api/probe/subject/ref:foreign");
+        Assert.Equal(HttpStatusCode.NotFound, foreignStatus);
+        Assert.Equal("NOT_FOUND", foreignBody.GetProperty("code").GetString());
+
+        (HttpStatusCode revokedStatus, JsonElement revokedBody, _) =
+            await GetAsync(client, "/api/probe/subject/ref:revoked");
+        Assert.Equal(HttpStatusCode.NotFound, revokedStatus);
+        Assert.Equal("NOT_FOUND", revokedBody.GetProperty("code").GetString());
+        Assert.NotEqual(revokedOwner.Id, Guid.Empty);
+    }
+
+    [Fact]
+    public async Task NeedsPermissionMasksOthersButNotSelf()
+    {
+        factory.ResetDatabase();
+        App app = await CreateAppAsync();
+        (User caller, _, PersistenceAuthorization callerAuth) = await CreateAccessAsync(app, "ref:caller");
+        (User owner, _, PersistenceAuthorization ownerAuth) = await CreateAccessAsync(app, "ref:owner");
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+            context.ProviderLinks.Add(new ELink
+            {
+                UserId = owner.Id,
+                Provider = ProberType.Lxns,
+                Subject = "subject-" + owner.Id,
+                State = EState.NeedsPermission,
+            });
+            await context.SaveChangesAsync();
+        }
+
+        HttpClient otherClient = Bearer(factory.NewClient(), await TokenAsync(caller, app, callerAuth));
+        (HttpStatusCode maskedStatus, JsonElement maskedBody, _) =
+            await GetAsync(otherClient, "/api/probe/visibility/ref:owner");
+        Assert.Equal(HttpStatusCode.Forbidden, maskedStatus);
+        Assert.Equal("MASKED", maskedBody.GetProperty("code").GetString());
+        Assert.True(maskedBody.GetProperty("details").GetProperty("may_masked").GetBoolean());
+
+        HttpClient selfClient = Bearer(factory.NewClient(), await TokenAsync(owner, app, ownerAuth));
+        (HttpStatusCode selfStatus, _, _) = await GetAsync(selfClient, "/api/probe/visibility/ref:owner");
+        Assert.Equal(HttpStatusCode.OK, selfStatus);
+    }
+
+    [Fact]
+    public async Task OAuthEndpointsKeepTheirOwnErrorBody()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+
+        HttpResponseMessage response = await client.PostAsync("/oauth/token",
+            new FormUrlEncodedContent([]));
+        string body = await response.Content.ReadAsStringAsync();
+        using JsonDocument document = JsonDocument.Parse(body);
+
+        Assert.False(document.RootElement.TryGetProperty("code", out _));
+        Assert.True(document.RootElement.TryGetProperty("error", out _));
+    }
+}

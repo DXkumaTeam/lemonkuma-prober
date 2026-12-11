@@ -1,3 +1,4 @@
+using Lemonkuma.Prober.Api;
 using Lemonkuma.Prober.Persistence;
 using Microsoft.AspNetCore.Mvc;using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.IdentityModel.Tokens;
@@ -117,6 +118,19 @@ public sealed class BearerAuthService(
                 id = (object?)null,
                 error = new { code, message = description },
             }).GetAwaiter().GetResult();
+            return;
+        }
+
+        if (ApiErrorPaths.IsDataPath(context.Request.Path))
+        {
+            string code = status switch
+            {
+                401 => ApiErrorCodes.Unauthenticated,
+                403 => ApiErrorCodes.Forbidden,
+                429 => ApiErrorCodes.RateLimited,
+                _ => ApiErrorCodes.UpstreamError,
+            };
+            ApiErrors.Write(context, status, code, description);
             return;
         }
 

@@ -1,3 +1,4 @@
+using Lemonkuma.Prober.Api;
 using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Prober.Authorization.Hosting;
 using Lemonkuma.Prober.Mcp;
@@ -33,6 +34,9 @@ else
 {
     app.UseHttpsRedirection();
 }
+
+app.UseWhen(context => ApiErrorPaths.IsDataPath(context.Request.Path),
+    branch => branch.UseMiddleware<ApiErrorMiddleware>());
 
 app.UseAuthorization();
 

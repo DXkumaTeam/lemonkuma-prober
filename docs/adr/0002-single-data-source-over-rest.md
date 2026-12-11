@@ -6,3 +6,11 @@ limekuma-printer (a stateless image renderer) and dxkuma-bot (the user-facing QQ
 
 - **Partial migration (dxkuma-bot only)** — rejected: would leave limekuma-printer as a second implementation of the DivingFish/Lxns clients, undermining the reason Lemonkuma exists as a separate, decoupled project in the first place.
 - **gRPC, matching the existing `kumabot.proto` pattern** — rejected: would mean discarding the already-scaffolded ASP.NET Core Web API, for a protocol that's less approachable for third parties self-deploying the service.
+
+## Addendum: data-plane errors and masking (#20)
+
+Data-plane paths (`/players`, `/links`, `/api`) answer one envelope, `{code, message, request_id, details?}`, with `request_id` also returned as `X-Request-Id` and echoed from that header when the caller supplies one. Status mapping is fixed: `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `MASKED` 403, `NOT_FOUND` 404, `CONSENT_REQUIRED` 409, `RATE_LIMITED` 429, `UPSTREAM_ERROR` 502. OAuth endpoints keep the RFC-shaped `{error, error_description}` and `/mcp` keeps JSON-RPC errors.
+
+`{subject_ref}` resolves only through the calling app's own `Authorization` rows; a ref from another app and a revoked ref both answer 404, so existence does not leak. Personal tokens have no app and resolve only their owner's refs.
+
+Masking is server-owned: `may_masked` is true exactly when the target is someone else, and cross-user views of a target whose binding sits in `NeedsPermission` answer `MASKED` (self still reads the stale snapshot). The bot's local `allow_other` decides whether it calls at all; it does not change this server rule. Masked fields are the whole profile/record payloads — the envelope carries no partial data.

@@ -152,7 +152,7 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
         factory.Clock.Advance(TimeSpan.FromMinutes(1));
         HttpResponseMessage rejected = await client.GetAsync("/api/me");
         Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
-        Assert.Contains("quota_exceeded", await rejected.Content.ReadAsStringAsync());
+        Assert.Contains("RATE_LIMITED", await rejected.Content.ReadAsStringAsync());
 
         using IServiceScope scope = factory.Services.CreateScope();
         ProberDbContext context = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
@@ -251,7 +251,7 @@ public sealed class QuotaAndRevocationTests(OAuthFactory factory) : IClassFixtur
 
         HttpResponseMessage denied = await client.GetAsync("/api/me");
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
-        Assert.Contains("insufficient_scope", await denied.Content.ReadAsStringAsync());
+        Assert.Contains("FORBIDDEN", await denied.Content.ReadAsStringAsync());
 
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await factory.NewClient().GetAsync("/api/me")).StatusCode);

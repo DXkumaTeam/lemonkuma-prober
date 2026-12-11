@@ -211,6 +211,6 @@ public sealed class PersonalTokenRateLimitTests(SmallPersonalLimitFactory factor
 
         HttpResponseMessage limited = await client.GetAsync("/api/me");
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
-        Assert.Contains("slow_down", await limited.Content.ReadAsStringAsync());
+        Assert.Contains("RATE_LIMITED", await limited.Content.ReadAsStringAsync());
     }
 }

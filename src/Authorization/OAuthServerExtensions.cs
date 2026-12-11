@@ -1,3 +1,4 @@
+using Lemonkuma.Prober.Api;
 using Lemonkuma.Prober.Authorization.Server;
 using Lemonkuma.Prober.Persistence;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -28,6 +29,7 @@ public static class OAuthServerExtensions
         services.AddScoped<QuotaService>();
         services.AddScoped<BearerAuthService>();
         services.AddScoped<PersonalTokenService>();
+        services.AddScoped<SubjectResolver>();
         services.TryAddSingleton<PersonalRateLimiter>();
 
         return services;

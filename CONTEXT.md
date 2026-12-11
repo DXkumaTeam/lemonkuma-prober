@@ -55,3 +55,11 @@ _Avoid_: 与向上游推送成绩混用。
 **UPSTREAM_ERROR**:
 同步失败时写在快照上的依据码，快照内容保持上一次成功的值。401 重试后仍失败把绑定标为 `NeedsReexchange`，权限类失败标为 `NeedsPermission`。
 _Avoid_: 把上游失败当成快照失效或删除快照。
+
+**请求 ID（request_id）**:
+每个数据面响应带上的关联标识，同时出现在 `X-Request-Id` 与日志里；调用方送来的同名头会被沿用。
+_Avoid_: 把它当认证凭据。
+
+**掩码（MASKED）**:
+跨用户查看时服务端的可见性决定：看他人一律 `may_masked=true`；目标上游权限失效（`NeedsPermission`）时返回 `MASKED` 而不给半份数据，看自己不受影响。
+_Avoid_: 与 bot 本地的 `allow_other` 开关混同；把掩码说成 404。

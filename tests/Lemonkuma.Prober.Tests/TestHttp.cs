@@ -19,6 +19,12 @@ internal sealed class RecordingHandler : HttpMessageHandler
 
     public List<RecordedRequest> Requests { get; } = [];
 
+    public void Reset()
+    {
+        _responders.Clear();
+        Requests.Clear();
+    }
+
     public void Respond(HttpStatusCode statusCode = HttpStatusCode.OK, string json = "{}", string? etag = null) =>
         _responders.Enqueue((_, _) =>
         {

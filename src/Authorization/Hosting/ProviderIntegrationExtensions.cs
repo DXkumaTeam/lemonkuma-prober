@@ -1,4 +1,6 @@
+using Lemonkuma.Prober.Authorization;
 using Lemonkuma.Prober.Common;
+using Lemonkuma.Prober.DivingFish;
 using Lemonkuma.Prober.DivingFish.Auth;
 using Lemonkuma.Prober.Lxns.Auth;
 using Lemonkuma.Prober.Lxns;
@@ -26,6 +28,8 @@ public static class ProviderIntegrationExtensions
         services.AddSingleton<ProviderAuthorizerResolver>();
         services.AddScoped<ProviderLinkStore>();
         services.AddScoped<ProviderTokenStore>();
+        services.AddScoped<DfResourceClient>(sp =>
+            new(null, UpstreamRequestPolicy.Timeout(Options(sp).RequestTimeoutSeconds)));
         services.AddScoped<ILxnsKeyProbe, LxnsKeyProbe>();
         services.AddScoped<LxnsImportService>();
         services.AddSingleton<SyncLocks>();

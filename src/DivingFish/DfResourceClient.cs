@@ -3,6 +3,7 @@ using Lemonkuma.Prober.DivingFish.Models;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 
 namespace Lemonkuma.Prober.DivingFish;
 
@@ -68,6 +69,14 @@ public class DfResourceClient : DfClient
         await PostAsync<object, Player>("/api/maimaidxprober/query/player", new { username = name, b50 = best50 },
             cancellationToken);
 
+    /// <summary>Public liveness probe; answers <c>{"message":"ok"}</c>.</summary>
+    public async Task<string> GetAliveCheckAsync(CancellationToken cancellationToken = default) =>
+        (await GetAsync<AliveCheck>("/api/maimaidxprober/alive_check", cancellationToken)).Message;
+
+    /// <summary>Public fixed test player (id 636, username "DivingFish"); useful as a self-check.</summary>
+    public async Task<PlayerData> GetTestDataAsync(CancellationToken cancellationToken = default) =>
+        await GetAsync<PlayerData>("/api/maimaidxprober/player/test_data", cancellationToken);
+
     public async Task<Dictionary<int, Fraction>> GetHotSongsAsync(CancellationToken cancellationToken = default) =>
         await GetAsync<Dictionary<int, Fraction>>("/api/maimaidxprober/hot_music", cancellationToken);
 
@@ -79,4 +88,10 @@ public class DfResourceClient : DfClient
 
     public async Task<Status> GetChartStstusAsync(CancellationToken cancellationToken = default) =>
         await GetAsync<Status>("/api/maimaidxprober/chart_stats", cancellationToken);
+
+    private record AliveCheck
+    {
+        [JsonPropertyName("message")]
+        public required string Message { get; init; }
+    }
 }

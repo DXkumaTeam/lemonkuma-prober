@@ -382,14 +382,15 @@ server {
 }
 EOF
 cp "$ENV_FILE" "$STAGING/.env"
-remote "install -d -m 700 $REMOTE_DIR && install -d -m 700 /etc/nginx/cloudflare"
-remote_scp "$STAGING/compose.yaml" "$REMOTE_DIR/compose.yaml"
-remote_scp "$STAGING/.env" "$REMOTE_DIR/.env"
-remote "chmod 600 $REMOTE_DIR/.env"
-remote_scp "$STAGING/cf-origin.pem" "/etc/nginx/cloudflare/$DEPLOY_DOMAIN.pem"
-remote_scp "$STAGING/cf-origin.key" "/etc/nginx/cloudflare/$DEPLOY_DOMAIN.key"
-remote "chmod 600 /etc/nginx/cloudflare/'$DEPLOY_DOMAIN.key'"
-remote_scp "$STAGING/nginx-site" /etc/nginx/sites-available/lemonkuma
+remote "install -d -m 700 $REMOTE_DIR /etc/nginx/cloudflare /tmp/lemonkuma-deploy"
+remote_scp "$STAGING/compose.yaml" /tmp/lemonkuma-deploy/compose.yaml
+remote_scp "$STAGING/.env" /tmp/lemonkuma-deploy/env
+remote_scp "$STAGING/cf-origin.pem" /tmp/lemonkuma-deploy/origin.pem
+remote_scp "$STAGING/cf-origin.key" /tmp/lemonkuma-deploy/origin.key
+remote_scp "$STAGING/nginx-site" /tmp/lemonkuma-deploy/nginx-site
+remote "install -m 644 /tmp/lemonkuma-deploy/compose.yaml $REMOTE_DIR/compose.yaml && install -m 600 /tmp/lemonkuma-deploy/env $REMOTE_DIR/.env"
+remote "install -m 644 /tmp/lemonkuma-deploy/origin.pem '/etc/nginx/cloudflare/$DEPLOY_DOMAIN.pem' && install -m 600 /tmp/lemonkuma-deploy/origin.key '/etc/nginx/cloudflare/$DEPLOY_DOMAIN.key'"
+remote "install -m 644 /tmp/lemonkuma-deploy/nginx-site /etc/nginx/sites-available/lemonkuma && rm -rf /tmp/lemonkuma-deploy"
 remote "ln -sf /etc/nginx/sites-available/lemonkuma /etc/nginx/sites-enabled/lemonkuma && rm -f /etc/nginx/sites-enabled/default && nginx -t"
 printf '  %s✓ 文件就位，nginx 配置通过检查%s\n' "$GREEN" "$RESET"
 

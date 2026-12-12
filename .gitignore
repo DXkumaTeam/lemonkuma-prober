@@ -410,3 +410,5 @@ ASALocalRun/
 sixlabors.lic
 src/Properties/
 src/Cache/
+# 部署向导的本地暂存（含 .env 与源证书）
+.deploy/

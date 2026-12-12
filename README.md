@@ -54,6 +54,8 @@ docker compose up --build
 - 端口 8080；就绪探针是 `/health`。
 - `keys` 卷挂到 `/app/keys`（`DataProtection__KeysPath`）。**必须持久化**：库里的上游刷新令牌与
   待处理绑定都以数据保护密钥加密，丢卷等于全部作废。Personal Token 只存哈希，不受影响。
+- 远程 Linux 的完整部署（Cloudflare DNS + Origin CA、nginx、GHCR 私有镜像）有交互向导：
+  `scripts/deploy-47.sh`，在本机 Git Bash 里跑，用 ssh 驱动服务器。
 
 ### 反向代理与子路径
 

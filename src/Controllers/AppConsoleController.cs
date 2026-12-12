@@ -172,13 +172,17 @@ public sealed class AppConsoleController(
         app.RedirectUris.Clear();
         foreach (string uri in result.RedirectUris)
         {
-            app.RedirectUris.Add(new AppRedirectUri { Uri = uri });
+            AppRedirectUri row = new() { Uri = uri };
+            context.Set<AppRedirectUri>().Add(row);
+            app.RedirectUris.Add(row);
         }
 
         app.Scopes.Clear();
         foreach (Scope scope in result.Scopes)
         {
-            app.Scopes.Add(new AppScope { Scope = scope });
+            AppScope row = new() { Scope = scope };
+            context.Set<AppScope>().Add(row);
+            app.Scopes.Add(row);
         }
 
         if (result.HasWrite)

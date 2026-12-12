@@ -198,6 +198,46 @@ public sealed class ConsoleTests(OAuthFactory factory) : IClassFixture<OAuthFact
         Assert.Equal(HttpStatusCode.OK, await DeviceAuthAsync(clientId, newSecret));
     }
 
+    [Fact]
+    public async Task UpdatingReplacesScopesAndUris()
+    {
+        factory.ResetDatabase();
+        User owner = await factory.CreateUserAsync("console-update");
+        HttpClient client = factory.NewClient();
+        AsUser(client, owner);
+        HttpResponseMessage created = await CreateAppAsync(client, "改前", "Public", ScopeWire.ProfileRead);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Guid appId;
+        using (JsonDocument document = await ReadAsync(created))
+        {
+            appId = document.RootElement.GetProperty("id").GetGuid();
+        }
+
+        HttpResponseMessage update = await client.PostAsJsonAsync($"/api/apps/{appId}", new
+        {
+            name = "改后",
+            description = "",
+            homepage = "",
+            deploymentKind = "Public",
+            redirectUris = new[] { "https://app.example/other" },
+            scopes = new[] { ScopeWire.RecordsRead },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        using (JsonDocument document = await ReadAsync(update))
+        {
+            Assert.Equal("改后", document.RootElement.GetProperty("name").GetString());
+            Assert.Equal(ScopeWire.RecordsRead, document.RootElement.GetProperty("scopes")[0].GetString());
+            Assert.Equal("https://app.example/other",
+                document.RootElement.GetProperty("redirectUris")[0].GetString());
+        }
+
+        using IServiceScope scope = factory.Services.CreateScope();
+        ProberDbContext db = scope.ServiceProvider.GetRequiredService<ProberDbContext>();
+        Assert.Single(await db.Set<AppScope>().Where(x => x.AppId == appId).ToListAsync());
+        Assert.Single(await db.Set<AppRedirectUri>().Where(x => x.AppId == appId).ToListAsync());
+    }
+
     private async Task<HttpStatusCode> DeviceAuthAsync(string clientId, string secret)
     {
         using HttpClient client = factory.NewClient();

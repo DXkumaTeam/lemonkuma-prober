@@ -31,7 +31,7 @@ public sealed class OAuthMetadataController(IIssuerProvider issuer, SigningKeySe
     private IActionResult Document(bool openid)
     {
         string baseUrl = issuer.Get(Request);
-        string frontend = hosting.Value.FrontendBaseUrl?.TrimEnd('/') ?? baseUrl;
+        string frontend = hosting.Value.FrontendBase ?? baseUrl;
         string[] grantTypes =
             ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code", "on-behalf-of"];
         string[] authMethods = ["client_secret_basic", "client_secret_post", "none"];

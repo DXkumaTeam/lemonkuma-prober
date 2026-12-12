@@ -14,4 +14,8 @@ public sealed class HostingOptions
     /// issuer base when the frontend shares it.
     /// </summary>
     public string? FrontendBaseUrl { get; set; }
+
+    /// <summary><see cref="FrontendBaseUrl"/> normalized: blank counts as unset, no trailing slash.</summary>
+    public string? FrontendBase =>
+        string.IsNullOrWhiteSpace(FrontendBaseUrl) ? null : FrontendBaseUrl.TrimEnd('/');
 }

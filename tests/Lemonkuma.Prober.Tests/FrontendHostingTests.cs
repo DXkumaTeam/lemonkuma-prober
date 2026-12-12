@@ -42,7 +42,12 @@ public sealed class PrefixedFrontendFactory : FrontendFactory
     {
         base.ConfigureWebHost(builder);
         builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
-            new Dictionary<string, string?> { ["Hosting:PathBase"] = "/v1" }));
+            new Dictionary<string, string?>
+            {
+                ["Hosting:PathBase"] = "/v1",
+                // An empty env value must behave like unset and fall back to the issuer.
+                ["Hosting:FrontendBaseUrl"] = "",
+            }));
     }
 }
 
@@ -113,5 +118,18 @@ public sealed class PrefixedFrontendHostingTests(PrefixedFrontendFactory factory
         Assert.Contains("spa-shell", await page.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.OK, asset.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, api.StatusCode);
+    }
+
+    [Fact]
+    public async Task ABlankFrontendBaseUrlFallsBackToTheIssuer()
+    {
+        factory.ResetDatabase();
+        HttpClient client = factory.NewClient();
+
+        HttpResponseMessage response =
+            await client.GetAsync("/v1/.well-known/oauth-authorization-server");
+
+        Assert.Contains("\"authorization_endpoint\":\"" + OAuthFactory.Issuer + "/authorize\"",
+            await response.Content.ReadAsStringAsync());
     }
 }

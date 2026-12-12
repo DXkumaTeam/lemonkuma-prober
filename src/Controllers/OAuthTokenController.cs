@@ -105,7 +105,7 @@ public sealed class OAuthTokenController(
                     : UserDirectory.RefFor(app.ClientId, externalId);
             }
 
-            string frontend = hosting.Value.FrontendBaseUrl?.TrimEnd('/') ?? baseUrl;
+            string frontend = hosting.Value.FrontendBase ?? baseUrl;
             DeviceCodeCreation creation = devices.Create(app, granted, $"{frontend}/device",
                 form["binding_label"], subjectRef);
             context.DeviceCodes.Add(creation.Row);

@@ -194,7 +194,7 @@ public sealed class ProviderBindingController(
     });
 
     private string Frontend(string pathAndQuery) =>
-        (hosting.Value.FrontendBaseUrl?.TrimEnd('/') ?? issuer.Get(Request)) + pathAndQuery;
+        (hosting.Value.FrontendBase ?? issuer.Get(Request)) + pathAndQuery;
 
     private sealed record UserAccess(Guid UserId, IActionResult? Response);
 }

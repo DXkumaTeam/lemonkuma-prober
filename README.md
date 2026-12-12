@@ -4,7 +4,7 @@ maimai DX 的独立数据源（Prober）：以 OAuth 2.1 授权服务器承接�
 拉取与推送数据，对外提供 REST 与内嵌 MCP。生态定位与边界见 [CONTEXT.md](CONTEXT.md) 与 `docs/adr/`。
 
 - REST 数据面：`/players/**`，错误体统一为 `{code,message,request_id,details?}`。
-- 授权服务器：`/oauth/**`、`/.well-known/*`；浏览器页面由独立前端仓提供（ADR-0009）。
+- 授权服务器：`/oauth/**`、`/.well-known/*`；浏览器页面在独立前端仓（ADR-0009），部署镜像内置其构建产物。
 - MCP：`/mcp`（与 REST 共用同一套 Bearer 校验与 scope）。
 - 健康检查：`/health`（含数据库）。
 
@@ -25,7 +25,8 @@ dotnet run --project src --urls http://localhost:8080
 
 当前是**占位登录**：后端把请求头 `X-Kuma-User`（用户 id 或显示名）当作登录态。浏览器页面
 （`/authorize`、`/device`、`/console`、`/bind`）由 `DXkumaTeam/lemonkuma-frontend` 提供，前端按
-`docs/frontend-contract.md` 调 `/api/authorize`、`/api/device`、`/api/apps`。接入真实登录前，用户行需要手工建：
+`docs/frontend-contract.md` 调 `/api/authorize`、`/api/device`、`/api/apps`。本地 `dotnet run` 不带
+`wwwroot`（API-only），页面开发在前端仓用 Vite 代理；容器镜像自带前端产物。接入真实登录前，用户行需要手工建：
 
 ```sql
 INSERT INTO "Users" ("Id", "DisplayName", "CreatedAt")
@@ -46,6 +47,8 @@ cp .env.example .env   # 填 POSTGRES_PASSWORD、OAuth__AdminUsers__0、上游�
 docker compose up --build
 ```
 
+- 镜像内置前端：构建时按 `FRONTEND_SHA`（默认前端仓 main）克隆 `DXkumaTeam/lemonkuma-frontend` 并以
+  `BASE_PATH=/v1` 构建，产物放进 `wwwroot`。页面、资产与 API 同容器同源，8080 即整站。
 - 首次启动在 `app` 里执行迁移（`Database__MigrateOnStart=true`）；不想让应用动库时可关掉，
   改成发布前 `dotnet ef database update --project src`。
 - 端口 8080；就绪探针是 `/health`。
@@ -60,11 +63,7 @@ docker compose up --build
 设 `Hosting__TrustAnyProxy=true`（此时应用端口不要直接暴露）。nginx 例：
 
 ```nginx
-# 前端页面（静态构建产物放于 /srv/lemonkuma-frontend/v1/）；SPA 路由回落到 index.html。
-location ~ ^/v1/(authorize|device|console|bind)(/|$) {
-    root /srv/lemonkuma-frontend;
-    try_files $uri /v1/index.html;
-}
+# 页面与资产都由应用从镜像内置的 wwwroot 提供，代理无需区分路径。
 location /v1/ {
     proxy_pass http://app:8080/v1/;
     proxy_set_header X-Forwarded-Proto $scheme;
@@ -94,6 +93,7 @@ OpenAPI 与发现文档在 `https://<域名>/v1/openapi.json`、`https://<域名
 | `Hosting:PathBase` | 空（域名根） | 反代挂载前缀，如 `/v1`；链接与发现文档会带上它 |
 | `Hosting:TrustAnyProxy` | `false` | 信任任意来源的 `X-Forwarded-*`；代理在回环地址外时设 `true` |
 | `Hosting:FrontendBaseUrl` | 同 `OAuth:Issuer` | 前端页面（`/authorize`、`/device`、`/console`、`/bind`）的基地址 |
+| `Hosting:FrontendDistPath` | `wwwroot` | 前端构建产物目录；目录里没有 `index.html` 时前端托管整体关闭 |
 | `OAuth:AdminUsers` | 空 | 控制台里可批准/拒绝待审应用的用户名 |
 | `OAuth:ThirdPartyAppsEnabled` | `true` | 置 `false` 只留 Personal Token 自用 |
 | `OAuth:UnreviewedAuthorizedUserCap` | `50` | 未审核应用可绑定的用户上限（ADR-0006） |

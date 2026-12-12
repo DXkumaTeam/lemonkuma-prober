@@ -14,3 +14,14 @@
 - 前端没有部署时，浏览器直接打开 `/authorize` 等会 404；可先按 `docs/frontend-contract.md` 用 curl 调 API。
 - 页面文案（scope 说明、预设组）从后端搬到前端；后端只给 scope 标识。
 - `Hosting:FrontendBaseUrl` 成为部署必读项；与 `Hosting:PathBase` 组合时由代理保证页面与 API 同一前缀。
+
+## 补充：部署镜像内置前端（2026-12-12）
+
+仓分开，部署不分开：镜像构建时按 `FRONTEND_SHA` 从公开前端仓取指定提交、构建静态产物并放进
+`wwwroot`，由应用自己按页面前缀回退到 `index.html`；API 路径不参与回退，未知 API 仍是 JSON 404。
+这保持了 ADR 的同源前提，又去掉了"代理要分别伺候静态根目录与 API"的部署形态。
+
+没有引入 YARP：前后端在同一进程同一镜像里，`UseStaticFiles` 加页面前缀中间件已经是原生最短路径；
+YARP 只有在后端要代理到另一个服务时才值得。代价是镜像与前端提交耦合——CI 把前端 main 的 sha 传进
+`docker build`，可回查；前端仍是独立仓、独立 CI。
+

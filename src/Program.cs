@@ -7,6 +7,7 @@ using Lemonkuma.Prober.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -81,6 +82,34 @@ else
 app.MapOpenApi("/openapi.json");
 
 app.UseCors();
+
+// The image bundles the frontend build into wwwroot (Dockerfile copies it in). Serve the files
+// directly and answer extension-less page routes with the SPA shell. Only the page prefixes are
+// captured, so unknown API paths still end in a normal API 404. Without a deployed frontend the
+// middleware stays off and the app is API-only.
+string frontendRoot = builder.Configuration["Hosting:FrontendDistPath"] is { Length: > 0 } configuredRoot
+    ? configuredRoot
+    : Path.Combine(app.Environment.ContentRootPath, "wwwroot");
+if (File.Exists(Path.Combine(frontendRoot, "index.html")))
+{
+    PhysicalFileProvider frontendFiles = new(frontendRoot);
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = frontendFiles });
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = frontendFiles });
+    app.UseWhen(
+        context => FrontendPaths.IsPage(context.Request.Path)
+            && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)),
+        branch => branch.Use(async (context, next) =>
+        {
+            if (Path.HasExtension(context.Request.Path.Value))
+            {
+                await next();
+                return;
+            }
+
+            context.Response.ContentType = "text/html; charset=utf-8";
+            await context.Response.SendFileAsync(Path.Combine(frontendRoot, "index.html"));
+        }));
+}
 
 app.UseWhen(context => ApiErrorPaths.IsDataPath(context.Request.Path),
     branch => branch.UseMiddleware<ApiErrorMiddleware>());

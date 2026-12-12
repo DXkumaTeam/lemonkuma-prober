@@ -44,7 +44,10 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v6
-      - run: docker build -t lemonkuma-prober:ci .
+      # 镜像内置前端产物：钉到前端仓 main 的当前提交，便于回查。
+      - run: |
+          FRONTEND_SHA=$(git ls-remote https://github.com/DXkumaTeam/lemonkuma-frontend.git refs/heads/main | cut -f1)
+          docker build --build-arg FRONTEND_SHA="$FRONTEND_SHA" -t lemonkuma-prober:ci .
       # 只在 main 上推；PR 仍只验证构建。标签形状与 dxkuma-agent 一致。
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
